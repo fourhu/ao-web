@@ -1,0 +1,4 @@
+import{F as e,at as t}from"./VirtualizedFile-C9vFxE88.js";function n(n,r,i,a=!1){let o=[0];if(i.decorations?.some(e=>typeof e.start==`number`||typeof e.end==`number`)===!0)for(let e=n.indexOf(`
+`);e!==-1;e=n.indexOf(`
+`,e+1))o.push(e+1);let s={type:`element`,tagName:`code`,properties:{},children:[]},c=t(r.tokens,{decorations:i.decorations,mergeWhitespaces:i.mergeWhitespaces,lineOffsets:o,cacheHtmlStyles:a});for(let e=0;e<c.length;e++)e>0&&s.children.push({type:`text`,value:`
+`}),s.children.push(c[e]);return e({type:`root`,children:[{type:`element`,tagName:`pre`,properties:{class:`diffs`,style:r.rootStyle===!1?void 0:r.rootStyle??[r.fg==null?``:`color:${r.fg}`,r.bg==null?``:`background-color:${r.bg}`].filter(Boolean).join(`;`),tabIndex:0},children:[s]}]})}export{n as t};

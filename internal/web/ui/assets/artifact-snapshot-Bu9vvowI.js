@@ -1,0 +1,1 @@
+var e=`ao-artifact-preview`,t=`cache`;function n(n){let r=new URLSearchParams({s:n.sessionId,p:n.path,u:n.updatedAt,t:n.theme,y:n.styleTheme});return n.hostId&&r.set(`h`,n.hostId),n.cloud&&r.set(`o`,n.cloud.orgId),`${e}://${t}/?${r}`}export{n as t};

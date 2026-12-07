@@ -1,0 +1,2 @@
+var e=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" shape-rendering="geometricPrecision"><circle cx="100" cy="100" r="92" fill="none" stroke="#ededed" stroke-width="4"/></svg>
+`;export{e as default};

@@ -1,0 +1,12 @@
+Source repository: https://github.com/aoagents/agent-orchestrator
+Pinned upstream commit: b9504148a7f87ec8e3f1ba7284870dfe63bfe406
+Upstream version: v0.15.9
+Migration mode: VITE_NO_ELECTRON=1 browser renderer staging
+
+This directory is copied from the official AO v0.15.9 renderer. It is kept
+separate from frontend-official (the previously evaluated nightly renderer)
+so switching versions does not overwrite that source tree.
+
+The browser-only daemon status shim in frontend/src/renderer/lib/web-daemon-status.ts
+is an ao-web adaptation: Electron keeps the original preload path, while Web
+reads the same-origin BFF /healthz identity probe.

@@ -1,0 +1,496 @@
+package web
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Server struct {
+	cfg          Config
+	proxy        *httputil.ReverseProxy
+	publicHost   string
+	publicOrigin string
+}
+
+func NewServer(cfg Config) (*Server, error) {
+	if cfg.AOBaseURL == nil {
+		return nil, errors.New("AO base URL is required")
+	}
+
+	p := httputil.NewSingleHostReverseProxy(cfg.AOBaseURL)
+	origDirector := p.Director
+	p.Director = func(req *http.Request) {
+		origDirector(req)
+		// keep path/query from incoming request.
+		// Strip browser-origin markers so AO daemon treats this as trusted server-side proxy traffic.
+		req.Header.Del("Origin")
+		req.Header.Del("Referer")
+		req.Header.Del("Sec-Fetch-Site")
+		req.Header.Del("Sec-Fetch-Mode")
+		req.Header.Del("Sec-Fetch-Dest")
+		req.Header.Del("Sec-Fetch-User")
+		// Never forward browser-side auth material to the loopback daemon.
+		req.Header.Del("Cookie")
+		req.Header.Del("Authorization")
+		req.Header.Del("Proxy-Authorization")
+	}
+
+	s := &Server{cfg: cfg, proxy: p}
+	if cfg.PublicURL != nil {
+		s.publicHost = cfg.PublicURL.Host
+		s.publicOrigin = cfg.PublicURL.Scheme + "://" + cfg.PublicURL.Host
+	}
+	return s, nil
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.setSecurityHeaders(w)
+	if !s.trustedHost(r.Host) {
+		http.Error(w, "untrusted host", http.StatusForbidden)
+		return
+	}
+
+	if (r.URL.Path == "/" || r.URL.Path == "/index.html") && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		if _, ok := s.authenticate(r); !ok {
+			serveLoginPage(w, r)
+			return
+		}
+	}
+	if r.URL.Path == "/login" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		serveLoginPage(w, r)
+		return
+	}
+	if serveUI(w, r) {
+		return
+	}
+
+	switch {
+	case r.URL.Path == "/healthz":
+		s.proxy.ServeHTTP(w, r.Clone(r.Context()))
+		return
+	case r.URL.Path == "/auth/login" && r.Method == http.MethodPost:
+		s.handleLogin(w, r)
+		return
+	case r.URL.Path == "/auth/logout" && r.Method == http.MethodPost:
+		if !s.trustedOrigin(r.Header.Get("Origin")) {
+			http.Error(w, "origin not allowed", http.StatusForbidden)
+			return
+		}
+		s.clearSessionCookie(w)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	case r.URL.Path == "/auth/me" && r.Method == http.MethodGet:
+		_, ok := s.authenticate(r)
+		writeJSON(w, http.StatusOK, map[string]any{"authenticated": ok})
+		return
+	}
+
+	if r.URL.Path == "/mux" {
+		if !isWebSocketUpgrade(r) {
+			http.Error(w, "route not allowed", http.StatusNotFound)
+			return
+		}
+		if _, ok := s.authenticate(r); !ok {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if !s.trustedOrigin(r.Header.Get("Origin")) {
+			http.Error(w, "origin not allowed", http.StatusForbidden)
+			return
+		}
+		s.proxy.ServeHTTP(w, r.Clone(r.Context()))
+		return
+	}
+
+	if !s.allowedPathAndMethod(r.Method, r.URL.Path) {
+		http.Error(w, "route not allowed", http.StatusNotFound)
+		return
+	}
+
+	if _, ok := s.authenticate(r); !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	if isUnsafeMethod(r.Method) && !s.trustedOrigin(r.Header.Get("Origin")) {
+		http.Error(w, "origin not allowed", http.StatusForbidden)
+		return
+	}
+
+	// Forward only whitelisted paths as-is.
+	rp := r.Clone(r.Context())
+	rp.URL = cloneURL(r.URL)
+	rp.Host = ""
+	s.proxy.ServeHTTP(w, rp)
+}
+
+func (s *Server) allowedPathAndMethod(method, p string) bool {
+	if method == http.MethodGet {
+		switch p {
+		case "/api/v1/projects", "/api/v1/sessions",
+			"/api/v1/settings", "/api/v1/awake", "/api/v1/mobile/status",
+			"/api/v1/system/requirements", "/api/v1/agents", "/api/v1/agents/readiness",
+			"/api/v1/agents/installers", "/api/v1/agents/auth-plans", "/api/v1/agents/install-jobs",
+			"/api/v1/kept-artifacts", "/api/v1/automations", "/api/v1/link-preview", "/api/v1/pr-preview",
+			"/api/v1/notifications/stream", "/api/v1/events":
+			return true
+		case "/api/v1/notifications":
+			return true
+		}
+		if strings.HasPrefix(p, "/api/v1/projects/") {
+			return true
+		}
+		if isAgentModelsPath(p) || isAgentAccountSessionPath(p) || isAgentUpdateAdvisoryPath(p) || p == "/api/v1/agents/accounts" || p == "/api/v1/agents/chat/unavailable" || isAutomationRunsPath(p) {
+			return true
+		}
+		if tail, ok := sessionPathTail(p); ok {
+			return allowedSessionGetTail(tail)
+		}
+		return false
+	}
+
+	if p == "/api/v1/agents/readiness/ensure" {
+		return method == http.MethodPost
+	}
+	if isAutomationCollectionPath(p) {
+		return method == http.MethodPost
+	}
+	if isAutomationItemPath(p) {
+		return method == http.MethodPatch || method == http.MethodDelete
+	}
+
+	if tail, ok := sessionPathTail(p); ok {
+		switch method {
+		case http.MethodPost:
+			return allowedSessionPostTail(tail)
+		case http.MethodPut:
+			return allowedSessionPutTail(tail)
+		case http.MethodPatch:
+			return allowedSessionPatchTail(tail)
+		}
+	}
+	return false
+}
+
+func isAutomationCollectionPath(p string) bool {
+	return p == "/api/v1/automations"
+}
+
+func isAutomationItemPath(p string) bool {
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	return len(parts) == 4 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "automations" && parts[3] != ""
+}
+
+func isAutomationRunsPath(p string) bool {
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	return len(parts) == 5 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "automations" && parts[3] != "" && parts[4] == "runs"
+}
+
+func sessionPathTail(p string) ([]string, bool) {
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	// api v1 sessions {id}
+	if len(parts) < 4 || parts[0] != "api" || parts[1] != "v1" || parts[2] != "sessions" || parts[3] == "" {
+		return nil, false
+	}
+	return parts[4:], true
+}
+
+func allowedSessionGetTail(tail []string) bool {
+	if len(tail) == 0 {
+		return true // /api/v1/sessions/{id}
+	}
+	if len(tail) == 1 {
+		switch tail[0] {
+		case "history", "fork-options", "pr", "interface-transition", "background-tasks":
+			return true
+		}
+	}
+	if len(tail) >= 3 && tail[0] == "preview" && tail[1] == "files" {
+		return safePathSegments(tail[2:])
+	}
+	if len(tail) >= 1 && tail[0] == "conversation" {
+		if len(tail) == 1 {
+			return true
+		}
+		if len(tail) == 2 {
+			switch tail[1] {
+			case "models", "config-options", "skills", "side-chats":
+				return true
+			}
+		}
+	}
+	if len(tail) == 2 && tail[0] == "workspace" {
+		switch tail[1] {
+		case "paths", "files", "manifest", "history", "events":
+			return true
+		}
+	}
+	return false
+}
+
+func isAgentModelsPath(p string) bool {
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	return len(parts) == 5 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "agents" && parts[3] != "" && parts[4] == "models"
+}
+
+func isAgentAccountSessionPath(p string) bool {
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	return len(parts) == 6 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "agents" && parts[3] == "accounts" && parts[4] == "sessions" && parts[5] != ""
+}
+
+func isAgentUpdateAdvisoryPath(p string) bool {
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	return len(parts) == 5 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "agents" && parts[3] != "" && parts[4] == "update-advisory"
+}
+
+func safePathSegments(parts []string) bool {
+	for _, part := range parts {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+func allowedSessionPostTail(tail []string) bool {
+	if len(tail) == 1 {
+		switch tail[0] {
+		case "send", "chat-view":
+			return true
+		}
+	}
+	if len(tail) == 2 && tail[0] == "workspace" && tail[1] == "diffs" {
+		return true
+	}
+	if len(tail) >= 1 && tail[0] == "conversation" {
+		if len(tail) == 2 {
+			switch tail[1] {
+			case "messages", "steer", "interrupt", "steer-or-send", "prompt-suggestion":
+				return true
+			}
+		}
+		if len(tail) == 4 && (tail[1] == "approvals" || tail[1] == "inputs") && tail[2] != "" && tail[3] == "resolve" {
+			return true
+		}
+	}
+	return false
+}
+
+func allowedSessionPutTail(tail []string) bool {
+	return len(tail) == 2 && tail[0] == "conversation" && tail[1] == "title"
+}
+
+func allowedSessionPatchTail(tail []string) bool {
+	return len(tail) == 4 && tail[0] == "conversation" && tail[1] == "turns" && tail[2] != "" && tail[3] == "auto-resume"
+}
+
+type loginRequest struct {
+	Token string `json:"token"`
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	formRequest := strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/x-www-form-urlencoded")
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if !s.trustedOrigin(origin) && !(formRequest && (origin == "" || origin == "null") && isLoopbackHost(r.Host)) {
+		http.Error(w, "origin not allowed", http.StatusForbidden)
+		return
+	}
+	var req loginRequest
+	if formRequest {
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "invalid form", http.StatusBadRequest)
+			return
+		}
+		req.Token = r.FormValue("token")
+	} else {
+		body, err := io.ReadAll(io.LimitReader(r.Body, 4<<10))
+		if err != nil {
+			http.Error(w, "read body failed", http.StatusBadRequest)
+			return
+		}
+		defer r.Body.Close()
+		if err := json.Unmarshal(body, &req); err != nil {
+			http.Error(w, "invalid json", http.StatusBadRequest)
+			return
+		}
+	}
+	if req.Token == "" || !hmac.Equal([]byte(req.Token), []byte(s.cfg.LoginToken)) {
+		http.Error(w, "invalid credentials", http.StatusUnauthorized)
+		return
+	}
+
+	expiresAt := time.Now().Add(s.cfg.SessionTTL).Unix()
+	payload := strconv.FormatInt(expiresAt, 10)
+	sig := sign([]byte(payload), s.cfg.SessionSecret)
+	cookieValue := base64.RawURLEncoding.EncodeToString([]byte(payload + "." + sig))
+
+	http.SetCookie(w, &http.Cookie{
+		Name:     s.cfg.CookieName,
+		Value:    cookieValue,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   s.cfg.CookieSecure,
+		SameSite: http.SameSiteLaxMode,
+		Expires:  time.Unix(expiresAt, 0),
+		MaxAge:   int(s.cfg.SessionTTL.Seconds()),
+	})
+	if formRequest {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "expiresAt": expiresAt})
+}
+
+func (s *Server) clearSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     s.cfg.CookieName,
+		Value:    "",
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   s.cfg.CookieSecure,
+		SameSite: http.SameSiteLaxMode,
+		Expires:  time.Unix(0, 0),
+		MaxAge:   -1,
+	})
+}
+
+func (s *Server) authenticate(r *http.Request) (int64, bool) {
+	c, err := r.Cookie(s.cfg.CookieName)
+	if err != nil || c.Value == "" {
+		return 0, false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(c.Value)
+	if err != nil {
+		return 0, false
+	}
+	parts := strings.Split(string(raw), ".")
+	if len(parts) != 2 {
+		return 0, false
+	}
+	payload, sig := parts[0], parts[1]
+	expected := sign([]byte(payload), s.cfg.SessionSecret)
+	if !hmac.Equal([]byte(sig), []byte(expected)) {
+		return 0, false
+	}
+	expiresAt, err := strconv.ParseInt(payload, 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	if time.Now().Unix() >= expiresAt {
+		return 0, false
+	}
+	return expiresAt, true
+}
+
+func sign(payload, secret []byte) string {
+	mac := hmac.New(sha256.New, secret)
+	mac.Write(payload)
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func isUnsafeMethod(m string) bool {
+	switch m {
+	case http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch:
+		return true
+	default:
+		return false
+	}
+}
+
+func isWebSocketUpgrade(r *http.Request) bool {
+	return strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket") && headerContainsToken(r.Header.Get("Connection"), "upgrade")
+}
+
+func headerContainsToken(value, want string) bool {
+	for _, token := range strings.Split(value, ",") {
+		if strings.EqualFold(strings.TrimSpace(token), want) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) trustedHost(hostHeader string) bool {
+	host := strings.TrimSpace(strings.Split(hostHeader, ",")[0])
+	if host == "" {
+		return false
+	}
+	if s.publicHost != "" && equalHost(host, s.publicHost) {
+		return true
+	}
+	return isLoopbackHost(host)
+}
+
+func (s *Server) trustedOrigin(origin string) bool {
+	origin = strings.TrimSpace(origin)
+	if origin == "" {
+		return false
+	}
+	if s.publicOrigin != "" && origin == s.publicOrigin {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	return isLoopbackHost(u.Host)
+}
+
+func equalHost(a, b string) bool {
+	return strings.EqualFold(stripDefaultPort(a), stripDefaultPort(b))
+}
+
+func stripDefaultPort(host string) string {
+	h, p, err := net.SplitHostPort(host)
+	if err != nil {
+		return strings.TrimSpace(host)
+	}
+	if p == "80" || p == "443" {
+		return h
+	}
+	return host
+}
+
+func isLoopbackHost(host string) bool {
+	h := host
+	if strings.Contains(host, ":") {
+		if parsedHost, _, err := net.SplitHostPort(host); err == nil {
+			h = parsedHost
+		}
+	}
+	h = strings.Trim(h, "[]")
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+func cloneURL(u *url.URL) *url.URL {
+	v := *u
+	return &v
+}
+
+func (s *Server) setSecurityHeaders(w http.ResponseWriter) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}

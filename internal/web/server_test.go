@@ -1,0 +1,781 @@
+package web
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+)
+
+func mustURL(t *testing.T, s string) *url.URL {
+	t.Helper()
+	u, err := url.Parse(s)
+	if err != nil {
+		t.Fatalf("parse url: %v", err)
+	}
+	return u
+}
+
+func newTestServer(t *testing.T, upstream http.HandlerFunc) (*Server, *httptest.Server) {
+	t.Helper()
+	u := httptest.NewServer(upstream)
+	t.Cleanup(u.Close)
+
+	s, err := NewServer(Config{
+		AOBaseURL:     mustURL(t, u.URL),
+		LoginToken:    "test-token",
+		SessionSecret: []byte("0123456789abcdef0123456789abcdef"),
+		SessionTTL:    2 * time.Hour,
+		CookieName:    "ao_web_session",
+	})
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+	return s, u
+}
+
+func login(t *testing.T, srv *Server) *http.Cookie {
+	t.Helper()
+	body, _ := json.Marshal(map[string]string{"token": "test-token"})
+	req := httptest.NewRequest(http.MethodPost, "/auth/login", bytes.NewReader(body))
+	req.Host = "127.0.0.1:8080"
+	req.Header.Set("Origin", "http://127.0.0.1:8080")
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("login status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	cookies := rr.Result().Cookies()
+	if len(cookies) == 0 {
+		t.Fatal("expected session cookie")
+	}
+	return cookies[0]
+}
+
+func TestUIRouteShowsLoginWithoutAuth(t *testing.T) {
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Host = "127.0.0.1:8080"
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rr.Code)
+	}
+	if !strings.Contains(rr.Body.String(), "Orchestrator Web") || !strings.Contains(rr.Body.String(), "action=\"/auth/login\"") {
+		t.Fatalf("expected login page, got: %q", rr.Body.String())
+	}
+	if got := rr.Header().Get("Content-Security-Policy"); got == "" {
+		t.Fatal("expected CSP header")
+	}
+}
+
+func TestFormLoginRedirectsAndSetsCookie(t *testing.T) {
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/auth/login", strings.NewReader("token=test-token"))
+	req.Host = "127.0.0.1:8080"
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusSeeOther {
+		t.Fatalf("expected 303, got %d body=%s", rr.Code, rr.Body.String())
+	}
+	if got := rr.Header().Get("Location"); got != "/" {
+		t.Fatalf("expected redirect to root, got %q", got)
+	}
+	if len(rr.Result().Cookies()) == 0 {
+		t.Fatal("expected session cookie")
+	}
+}
+
+func TestAssetRouteDoesNotRequireAuth(t *testing.T) {
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/assets/not-found.js", nil)
+	req.Host = "127.0.0.1:8080"
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+
+	if rr.Code == http.StatusUnauthorized {
+		t.Fatalf("asset route should be handled as UI/static route, got 401")
+	}
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for missing embedded asset, got %d", rr.Code)
+	}
+}
+
+func TestHealthzProxiesAOProbe(t *testing.T) {
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/healthz" {
+			t.Fatalf("unexpected upstream path: %q", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"ok","pid":1234,"workingDirectory":"/tmp/ao"}`))
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	req.Host = "127.0.0.1:8080"
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d body=%s", rr.Code, rr.Body.String())
+	}
+	if !strings.Contains(rr.Body.String(), `"pid":1234`) {
+		t.Fatalf("expected AO health payload, got %s", rr.Body.String())
+	}
+}
+
+func TestRendererReadRoutesAreExplicitlyWhitelisted(t *testing.T) {
+	var calls []string
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.URL.Path)
+		w.WriteHeader(http.StatusOK)
+	})
+	cookie := login(t, srv)
+	for _, path := range []string{
+		"/api/v1/settings",
+		"/api/v1/awake",
+		"/api/v1/mobile/status",
+		"/api/v1/system/requirements",
+		"/api/v1/agents",
+		"/api/v1/agents/readiness",
+		"/api/v1/agents/installers",
+		"/api/v1/agents/auth-plans",
+		"/api/v1/agents/install-jobs",
+		"/api/v1/agents/accounts",
+		"/api/v1/agents/accounts/sessions/abc",
+		"/api/v1/agents/claude-code/update-advisory",
+		"/api/v1/agents/chat/unavailable",
+		"/api/v1/kept-artifacts",
+		"/api/v1/automations",
+		"/api/v1/link-preview",
+		"/api/v1/pr-preview",
+		"/api/v1/automations/automation-1/runs",
+		"/api/v1/notifications",
+		"/api/v1/notifications/stream",
+		"/api/v1/events",
+		"/api/v1/agents/pi/models",
+		"/api/v1/sessions/abc/fork-options",
+		"/api/v1/sessions/abc/background-tasks",
+		"/api/v1/sessions/abc/conversation/side-chats",
+		"/api/v1/sessions/abc/preview/files/README.md",
+		"/api/v1/sessions/abc/workspace/manifest",
+		"/api/v1/sessions/abc/workspace/history",
+		"/api/v1/sessions/abc/pr",
+		"/api/v1/sessions/abc/interface-transition",
+		"/api/v1/sessions/abc/workspace/events",
+	} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Host = "127.0.0.1:8080"
+		req.AddCookie(cookie)
+		rr := httptest.NewRecorder()
+		srv.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("GET %s: expected 200, got %d", path, rr.Code)
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/computer-use/remote", nil)
+	req.Host = "127.0.0.1:8080"
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("unsupported computer-use route: expected 404, got %d", rr.Code)
+	}
+	if len(calls) != 31 {
+		t.Fatalf("expected 31 upstream calls, got %d (%v)", len(calls), calls)
+	}
+}
+
+func TestAgentReadinessEnsureIsExplicitlyWhitelisted(t *testing.T) {
+	var calls int
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusOK)
+	})
+	cookie := login(t, srv)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/agents/readiness/ensure", bytes.NewReader([]byte(`{"purpose":"display"}`)))
+	req.Host = "127.0.0.1:8080"
+	req.Header.Set("Origin", "http://127.0.0.1:8080")
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rr.Code)
+	}
+	if calls != 1 {
+		t.Fatalf("expected one upstream call, got %d", calls)
+	}
+}
+
+func TestPromptSuggestionPostIsExplicitlyWhitelisted(t *testing.T) {
+	var calls int
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusOK)
+	})
+	cookie := login(t, srv)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/abc/conversation/prompt-suggestion", bytes.NewReader([]byte(`{"text":"context"}`)))
+	req.Host = "127.0.0.1:8080"
+	req.Header.Set("Origin", "http://127.0.0.1:8080")
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rr.Code)
+	}
+	if calls != 1 {
+		t.Fatalf("expected one upstream call, got %d", calls)
+	}
+}
+
+func TestAutomationWriteRoutesAreExplicitlyWhitelisted(t *testing.T) {
+	var calls []string
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+r.URL.Path)
+		w.WriteHeader(http.StatusOK)
+	})
+	cookie := login(t, srv)
+	for _, tc := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodPost, "/api/v1/automations"},
+		{http.MethodPatch, "/api/v1/automations/automation-1"},
+		{http.MethodDelete, "/api/v1/automations/automation-1"},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, bytes.NewReader([]byte(`{"name":"web-check"}`)))
+		req.Host = "127.0.0.1:8080"
+		req.Header.Set("Origin", "http://127.0.0.1:8080")
+		req.AddCookie(cookie)
+		rr := httptest.NewRecorder()
+		srv.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("%s %s: expected 200, got %d", tc.method, tc.path, rr.Code)
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/automations/automation-1/runs", nil)
+	req.Host = "127.0.0.1:8080"
+	req.Header.Set("Origin", "http://127.0.0.1:8080")
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("POST automation runs: expected 404, got %d", rr.Code)
+	}
+	if len(calls) != 3 {
+		t.Fatalf("expected 3 upstream calls, got %d (%v)", len(calls), calls)
+	}
+}
+
+func TestProxyRequiresAuth(t *testing.T) {
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/projects", nil)
+	req.Host = "127.0.0.1:8080"
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", rr.Code)
+	}
+}
+
+func TestAllowedProxyPath(t *testing.T) {
+	var gotPath string
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"projects":[]}`))
+	})
+	cookie := login(t, srv)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/projects", nil)
+	req.Host = "127.0.0.1:8080"
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d body=%s", rr.Code, rr.Body.String())
+	}
+	if gotPath != "/api/v1/projects" {
+		t.Fatalf("unexpected upstream path: %q", gotPath)
+	}
+}
+
+func TestDisallowUnknownPath(t *testing.T) {
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	cookie := login(t, srv)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/unknown", nil)
+	req.Host = "127.0.0.1:8080"
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d", rr.Code)
+	}
+}
+
+func TestCSRFOriginCheckOnPost(t *testing.T) {
+	var calls int
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusOK)
+	})
+	cookie := login(t, srv)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/abc/send", bytes.NewReader([]byte(`{"message":"hi"}`)))
+	req.Host = "127.0.0.1:8080"
+	req.Header.Set("Origin", "https://evil.example")
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("expected 403, got %d", rr.Code)
+	}
+	if calls != 0 {
+		t.Fatalf("upstream should not be called, got calls=%d", calls)
+	}
+}
+
+func TestSendPostProxySuccess(t *testing.T) {
+	var body string
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		body = string(b)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	})
+	cookie := login(t, srv)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/abc/send", bytes.NewReader([]byte(`{"message":"hello"}`)))
+	req.Host = "127.0.0.1:8080"
+	req.Header.Set("Origin", "http://127.0.0.1:8080")
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d body=%s", rr.Code, rr.Body.String())
+	}
+	if body != `{"message":"hello"}` {
+		t.Fatalf("unexpected body: %q", body)
+	}
+}
+
+func TestSteerOrSendPostProxySuccess(t *testing.T) {
+	var gotPath, body string
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		b, _ := io.ReadAll(r.Body)
+		body = string(b)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"outcome":"sent","duplicate":false}`))
+	})
+	cookie := login(t, srv)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/abc/conversation/steer-or-send", bytes.NewReader([]byte(`{"text":"hello"}`)))
+	req.Host = "127.0.0.1:8080"
+	req.Header.Set("Origin", "http://127.0.0.1:8080")
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusAccepted {
+		t.Fatalf("expected 202, got %d body=%s", rr.Code, rr.Body.String())
+	}
+	if gotPath != "/api/v1/sessions/abc/conversation/steer-or-send" {
+		t.Fatalf("unexpected upstream path: %q", gotPath)
+	}
+	if body != `{"text":"hello"}` {
+		t.Fatalf("unexpected body: %q", body)
+	}
+}
+
+func TestSteerPostProxySuccess(t *testing.T) {
+	var gotPath, body string
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		b, _ := io.ReadAll(r.Body)
+		body = string(b)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"outcome":"steered"}`))
+	})
+	cookie := login(t, srv)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/abc/conversation/steer", bytes.NewReader([]byte(`{"text":"guidance"}`)))
+	req.Host = "127.0.0.1:8080"
+	req.Header.Set("Origin", "http://127.0.0.1:8080")
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusAccepted {
+		t.Fatalf("expected 202, got %d body=%s", rr.Code, rr.Body.String())
+	}
+	if gotPath != "/api/v1/sessions/abc/conversation/steer" {
+		t.Fatalf("unexpected upstream path: %q", gotPath)
+	}
+	if body != `{"text":"guidance"}` {
+		t.Fatalf("unexpected body: %q", body)
+	}
+}
+
+func TestSteerPostUnauthorized(t *testing.T) {
+	var calls int
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusAccepted)
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/abc/conversation/steer", bytes.NewReader([]byte(`{"text":"guidance"}`)))
+	req.Host = "127.0.0.1:8080"
+	req.Header.Set("Origin", "http://127.0.0.1:8080")
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", rr.Code)
+	}
+	if calls != 0 {
+		t.Fatalf("upstream should not be called, got calls=%d", calls)
+	}
+}
+
+func TestSteerPostBlockedByOrigin(t *testing.T) {
+	var calls int
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusAccepted)
+	})
+	cookie := login(t, srv)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/abc/conversation/steer", bytes.NewReader([]byte(`{"text":"guidance"}`)))
+	req.Host = "127.0.0.1:8080"
+	req.Header.Set("Origin", "https://evil.example")
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("expected 403, got %d", rr.Code)
+	}
+	if calls != 0 {
+		t.Fatalf("upstream should not be called, got calls=%d", calls)
+	}
+}
+
+func TestSteerUnknownPathRejected(t *testing.T) {
+	var calls int
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusAccepted)
+	})
+	cookie := login(t, srv)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/abc/conversation/steer-extra", bytes.NewReader([]byte(`{"text":"guidance"}`)))
+	req.Host = "127.0.0.1:8080"
+	req.Header.Set("Origin", "http://127.0.0.1:8080")
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d", rr.Code)
+	}
+	if calls != 0 {
+		t.Fatalf("upstream should not be called, got calls=%d", calls)
+	}
+}
+
+func TestSteerOrSendPostBlockedByOrigin(t *testing.T) {
+	var calls int
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusAccepted)
+	})
+	cookie := login(t, srv)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/abc/conversation/steer-or-send", bytes.NewReader([]byte(`{"text":"hello"}`)))
+	req.Host = "127.0.0.1:8080"
+	req.Header.Set("Origin", "https://evil.example")
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("expected 403, got %d", rr.Code)
+	}
+	if calls != 0 {
+		t.Fatalf("upstream should not be called, got calls=%d", calls)
+	}
+}
+
+func TestConversationMessagesPostProxySuccess(t *testing.T) {
+	var gotPath, body string
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		b, _ := io.ReadAll(r.Body)
+		body = string(b)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"state":"accepted","turnId":"t1"}`))
+	})
+	cookie := login(t, srv)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/abc/conversation/messages", bytes.NewReader([]byte(`{"text":"hello"}`)))
+	req.Host = "127.0.0.1:8080"
+	req.Header.Set("Origin", "http://127.0.0.1:8080")
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusAccepted {
+		t.Fatalf("expected 202, got %d body=%s", rr.Code, rr.Body.String())
+	}
+	if gotPath != "/api/v1/sessions/abc/conversation/messages" {
+		t.Fatalf("unexpected upstream path: %q", gotPath)
+	}
+	if body != `{"text":"hello"}` {
+		t.Fatalf("unexpected body: %q", body)
+	}
+}
+
+func TestConversationApproveResolvePostProxySuccess(t *testing.T) {
+	var gotPath string
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	})
+	cookie := login(t, srv)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/abc/conversation/approvals/acp%3A1/resolve", bytes.NewReader([]byte(`{"decision":"approve"}`)))
+	req.Host = "127.0.0.1:8080"
+	req.Header.Set("Origin", "http://127.0.0.1:8080")
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusAccepted {
+		t.Fatalf("expected 202, got %d body=%s", rr.Code, rr.Body.String())
+	}
+	if gotPath != "/api/v1/sessions/abc/conversation/approvals/acp:1/resolve" {
+		t.Fatalf("unexpected upstream path: %q", gotPath)
+	}
+}
+
+func TestChatViewPostProxySuccess(t *testing.T) {
+	var gotPath string
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.WriteHeader(http.StatusNoContent)
+	})
+	cookie := login(t, srv)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/abc/chat-view", bytes.NewReader([]byte(`{"active":true}`)))
+	req.Host = "127.0.0.1:8080"
+	req.Header.Set("Origin", "http://127.0.0.1:8080")
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusNoContent {
+		t.Fatalf("expected 204, got %d body=%s", rr.Code, rr.Body.String())
+	}
+	if gotPath != "/api/v1/sessions/abc/chat-view" {
+		t.Fatalf("unexpected upstream path: %q", gotPath)
+	}
+}
+
+func TestWorkspacePathsGetProxySuccess(t *testing.T) {
+	var gotPath string
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"paths":[]}`))
+	})
+	cookie := login(t, srv)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/sessions/abc/workspace/paths", nil)
+	req.Host = "127.0.0.1:8080"
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d body=%s", rr.Code, rr.Body.String())
+	}
+	if gotPath != "/api/v1/sessions/abc/workspace/paths" {
+		t.Fatalf("unexpected upstream path: %q", gotPath)
+	}
+}
+
+func TestMuxWebSocketUpgradeProxySuccess(t *testing.T) {
+	var gotPath, gotOrigin string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotOrigin = r.Header.Get("Origin")
+		hijacker, ok := w.(http.Hijacker)
+		if !ok {
+			t.Fatal("upstream response writer does not support hijacking")
+		}
+		conn, rw, err := hijacker.Hijack()
+		if err != nil {
+			t.Fatalf("hijack upstream connection: %v", err)
+		}
+		defer conn.Close()
+		_, _ = rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n")
+		_ = rw.Flush()
+	}))
+	t.Cleanup(upstream.Close)
+
+	s, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	})
+	parsedUpstream, err := url.Parse(upstream.URL)
+	if err != nil {
+		t.Fatalf("parse upstream URL: %v", err)
+	}
+	s.proxy = httputil.NewSingleHostReverseProxy(parsedUpstream)
+	origDirector := s.proxy.Director
+	s.proxy.Director = func(r *http.Request) {
+		origDirector(r)
+		r.Header.Del("Origin")
+	}
+	cookie := login(t, s)
+
+	front := httptest.NewServer(s)
+	t.Cleanup(front.Close)
+	frontURL, err := url.Parse(front.URL)
+	if err != nil {
+		t.Fatalf("parse frontend URL: %v", err)
+	}
+	conn, err := net.Dial("tcp", frontURL.Host)
+	if err != nil {
+		t.Fatalf("dial frontend: %v", err)
+	}
+	defer conn.Close()
+	_, _ = fmt.Fprintf(conn, "GET /mux HTTP/1.1\r\nHost: %s\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nOrigin: http://127.0.0.1:8080\r\nCookie: %s=%s\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n", frontURL.Host, cookie.Name, cookie.Value)
+	response, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatalf("read websocket response: %v", err)
+	}
+	if response.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("expected 101, got %d", response.StatusCode)
+	}
+	if gotPath != "/mux" {
+		t.Fatalf("unexpected upstream path: %q", gotPath)
+	}
+	if gotOrigin != "" {
+		t.Fatalf("upstream should not receive browser Origin, got %q", gotOrigin)
+	}
+}
+
+func TestMuxUpgradeRequiresAuthAndTrustedOrigin(t *testing.T) {
+	var calls int
+	s, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusSwitchingProtocols)
+	})
+
+	for _, tc := range []struct {
+		name       string
+		origin     string
+		cookie     *http.Cookie
+		wantStatus int
+	}{
+		{name: "unauthenticated", origin: "http://127.0.0.1:8080", wantStatus: http.StatusUnauthorized},
+		{name: "untrusted origin", origin: "https://evil.example", cookie: login(t, s), wantStatus: http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/mux", nil)
+			req.Host = "127.0.0.1:8080"
+			req.Header.Set("Upgrade", "websocket")
+			req.Header.Set("Connection", "Upgrade")
+			req.Header.Set("Origin", tc.origin)
+			if tc.cookie != nil {
+				req.AddCookie(tc.cookie)
+			}
+			rr := httptest.NewRecorder()
+			s.ServeHTTP(rr, req)
+			if rr.Code != tc.wantStatus {
+				t.Fatalf("expected %d, got %d", tc.wantStatus, rr.Code)
+			}
+		})
+	}
+	if calls != 0 {
+		t.Fatalf("upstream should not be called for rejected upgrades, got %d calls", calls)
+	}
+}
+
+func TestMuxRejectsPlainHTTP(t *testing.T) {
+	var calls int
+	s, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusOK)
+	})
+	cookie := login(t, s)
+	req := httptest.NewRequest(http.MethodGet, "/mux", nil)
+	req.Host = "127.0.0.1:8080"
+	req.Header.Set("Origin", "http://127.0.0.1:8080")
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	s.ServeHTTP(rr, req)
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d", rr.Code)
+	}
+	if calls != 0 {
+		t.Fatalf("plain mux request should not reach upstream, got %d calls", calls)
+	}
+}
+
+func TestConversationRouteStillWhitelistedStrictly(t *testing.T) {
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	cookie := login(t, srv)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/abc/conversation/unknown-op", bytes.NewReader([]byte(`{}`)))
+	req.Host = "127.0.0.1:8080"
+	req.Header.Set("Origin", "http://127.0.0.1:8080")
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d", rr.Code)
+	}
+}
