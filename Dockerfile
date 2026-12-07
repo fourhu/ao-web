@@ -23,13 +23,15 @@ COPY scripts/build-official-frontend.sh scripts/build-official-frontend.sh
 RUN mkdir -p internal/web/ui \
   && VITE_AO_WEB_VISIBLE_AGENTS=pi,opencode bash scripts/build-official-frontend.sh
 
-FROM ${GO_IMAGE} AS gobuild
+FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS gobuild
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
 WORKDIR /src
 COPY go.mod ./
 COPY cmd cmd
 COPY internal internal
 COPY --from=frontend /src/internal/web/ui internal/web/ui
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/ao-web ./cmd/ao-web
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/ao-web ./cmd/ao-web
 
 FROM ${DEBIAN_IMAGE} AS ao-extract
 RUN apt-get update \
