@@ -1,0 +1,22 @@
+ao-web
+Copyright 2026 fourhu
+
+Original code in this repository (the Go BFF under cmd/ao-web and
+internal/web, excluding embedded third-party UI) is licensed under the
+Apache License 2.0. That choice does not relicense upstream files.
+
+This product includes software from Agent Orchestrator
+https://github.com/OrchestratorInc/agent-orchestrator
+commit b9504148a7f87ec8e3f1ba7284870dfe63bfe406 (tag v0.15.9).
+The LICENSE file at that commit is Apache License 2.0
+(blob 0963902dbd478bcf554d8d16ece3887338520535).
+
+Upstream package.json notices are kept as declared:
+
+- official-renderer-v0159/frontend and @aoagents/product-ui: MIT
+- @aoagents/cloud-client: Apache-2.0
+
+Third-party npm packages bundled into internal/web/ui (for example KaTeX
+fonts) keep their upstream licenses.
+
+See docs/UPSTREAM-ATTRIBUTION.md and docs/LICENSE-AUDIT.md.

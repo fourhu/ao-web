@@ -1,0 +1,31 @@
+ao-web OpenShell image notices
+Copyright 2026 fourhu
+
+Original ao-web code (cmd/ao-web, internal/web excluding embedded UI)
+is Apache License 2.0. See AO-WEB-LICENSE (text from
+https://www.apache.org/licenses/LICENSE-2.0.txt).
+
+This image also redistributes:
+
+1. Agent Orchestrator v0.15.9
+   commit b9504148a7f87ec8e3f1ba7284870dfe63bfe406
+   https://github.com/OrchestratorInc/agent-orchestrator
+   LICENSE at that commit is Apache License 2.0 (see AO-LICENSE).
+   There is no NOTICE file at that commit (HTTP 404 on
+   .../b9504148a7f87ec8e3f1ba7284870dfe63bfe406/NOTICE).
+   The linux-x64 .deb /usr/share/doc/agent-orchestrator/copyright
+   is the Electron/GitHub MIT text and does not replace AO-LICENSE.
+
+2. @earendil-works/pi-coding-agent 1.8.0
+   MIT. See Pi-LICENSE (https://raw.githubusercontent.com/earendil-works/pi/v1.8.0/LICENSE).
+
+3. OpenCode CLI v2.4.5
+   MIT. See OpenCode-LICENSE (https://raw.githubusercontent.com/anomalyco/opencode/v2.4.5/LICENSE).
+
+4. @azure-devops/mcp 2.11.1
+   MIT (npm "license": "MIT"). See ADO-MCP-LICENSE.md
+   (https://raw.githubusercontent.com/microsoft/azure-devops-mcp/v2.11.1/LICENSE.md).
+
+Embedded official renderer UI and its npm dependencies keep their
+upstream licenses (renderer package.json MIT; KaTeX fonts and others
+as declared). This NOTICE does not relicense those files.

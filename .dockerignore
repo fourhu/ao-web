@@ -1,0 +1,24 @@
+.git
+.pi
+.codegraph
+**/.DS_Store
+**/node_modules
+**/dist
+frontend-official
+frontend/node_modules
+frontend/dist
+official-renderer-v0159/frontend/node_modules
+official-renderer-v0159/frontend/dist
+# Do not exclude official-renderer-v0159/packages, cmd/, internal/ Go,
+# deploy/openshell/licenses, or scripts/build-official-frontend.sh.
+# Gitignore of node_modules/dist is mirrored here; source packages stay in context.
+docs
+test
+*.md
+!README.md
+!deploy/openshell/README.md
+!deploy/openshell/GO-TOOLCHAIN.md
+!deploy/openshell/licenses/**
+!docs/UPSTREAM-ATTRIBUTION.md
+!docs/Web-agent-visibility.md
+AO-Independent-Web-Execution-Plan.md

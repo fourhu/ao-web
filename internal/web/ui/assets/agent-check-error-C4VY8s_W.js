@@ -1,1 +1,0 @@
-import{vd as e,xd as t}from"./label-DmkH1JNH.js";var n=class extends Error{code=`AGENT_CHECK_ERROR`;constructor(n,r,i){let a=e(r),o=t(r),s=e=>e&&/^[a-zA-Z0-9_-]{1,128}$/.test(e)?e:void 0;super([`${n} request failed`,i?`HTTP ${i}`:void 0,s(a)?`code ${a}`:void 0,s(o)?`request ${o}`:void 0].filter(Boolean).join(` · `))}};export{n as t};

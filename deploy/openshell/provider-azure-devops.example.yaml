@@ -1,0 +1,59 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Example OpenShell 0.1.10 provider profile for Azure DevOps HTTPS.
+# OpenShell does not load this file automatically. Import after editing binaries:
+#   openshell provider profile lint   -f deploy/openshell/provider-azure-devops.example.yaml
+#   openshell provider profile import -f deploy/openshell/provider-azure-devops.example.yaml --global
+#
+# Official Basic rewrite (OpenShell 0.1.10): the sandbox process must send
+#   Authorization: Basic base64(<non-empty-user>:<placeholder>)
+# where placeholder is `openshell:resolve:env:ADO_PAT`. The proxy decodes the
+# header, replaces the placeholder with the real PAT, and re-encodes. The
+# container must never receive the raw PAT via docker -e or a secret file.
+#
+# Official MCP (@azure-devops/mcp --authentication pat) reads PERSONAL_ACCESS_TOKEN
+# as the entire Basic payload (base64 value as-is). The image entrypoint builds
+# that payload from ADO_PAT=openshell:resolve:env:ADO_PAT.
+#
+# Client binaries: Node (the MCP/Pi shims are Node scripts; OpenShell matches
+# the interpreter, not the script path). Also list the OpenCode CLI binary.
+# Edit `binaries` to the real paths in your image before import.
+
+id: azure-devops
+display_name: Azure DevOps
+description: Azure DevOps HTTPS for the local ADO MCP used by Pi and OpenCode
+category: source_control
+credentials:
+  - name: ado_pat
+    description: Azure DevOps PAT kept only in the OpenShell provider
+    env_vars: [ADO_PAT]
+    required: true
+    auth_style: basic
+    header_name: authorization
+discovery:
+  credentials: [ado_pat]
+endpoints:
+  - host: dev.azure.com
+    port: 443
+    protocol: rest
+    enforcement: enforce
+    rules:
+      - allow: { method: GET, path: "**" }
+      - allow: { method: HEAD, path: "**" }
+      - allow: { method: OPTIONS, path: "**" }
+      - allow: { method: POST, path: "**" }
+      - allow: { method: PATCH, path: "**" }
+      - allow: { method: PUT, path: "**" }
+  - host: vssps.dev.azure.com
+    port: 443
+    protocol: rest
+    enforcement: enforce
+  - host: almsearch.dev.azure.com
+    port: 443
+    protocol: rest
+    enforcement: enforce
+binaries:
+  - /usr/local/bin/node
+  - /usr/local/bin/opencode
+  - /opt/ao/resources/daemon/ao

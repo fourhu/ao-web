@@ -1,0 +1,5 @@
+# Vendored upstream and compiled renderer assets should not dominate language stats.
+official-renderer-v0159/** linguist-vendored
+packages/** linguist-vendored
+internal/web/ui/** linguist-generated
+backend/internal/adapters/chatdriver/codexappserver/testdata/** linguist-generated

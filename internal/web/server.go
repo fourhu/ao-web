@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
 	"strconv"
@@ -132,7 +134,53 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp := r.Clone(r.Context())
 	rp.URL = cloneURL(r.URL)
 	rp.Host = ""
+	if isAgentPolicyPath(r.Method, r.URL.Path) {
+		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		_ = r.Body.Close()
+		if err != nil {
+			http.Error(w, "read body failed", http.StatusBadRequest)
+			return
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/agents/readiness/ensure" {
+			rewritten, _, ok := RestrictEnsureAgentReadinessBody(body)
+			if !ok {
+				http.Error(w, "agent not allowed", http.StatusForbidden)
+				return
+			}
+			body = rewritten
+		} else if denied := DisallowedAgentsInCreateOrRoleBody(body); len(denied) > 0 {
+			http.Error(w, "agent not allowed", http.StatusForbidden)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		rp.Body = io.NopCloser(bytes.NewReader(body))
+		rp.ContentLength = int64(len(body))
+		rp.GetBody = func() (io.ReadCloser, error) {
+			return io.NopCloser(bytes.NewReader(body)), nil
+		}
+	}
+	if isAgentCatalogFilterPath(r.Method, r.URL.Path) || (r.Method == http.MethodPost && r.URL.Path == "/api/v1/agents/readiness/ensure") {
+		s.proxyFilteredAgentsList(w, rp)
+		return
+	}
 	s.proxy.ServeHTTP(w, rp)
+}
+
+func (s *Server) proxyFilteredAgentsList(w http.ResponseWriter, r *http.Request) {
+	rec := httptest.NewRecorder()
+	s.proxy.ServeHTTP(rec, r)
+	body := FilterListAgentsResponse(rec.Body.Bytes())
+	for k, vals := range rec.Header() {
+		if strings.EqualFold(k, "Content-Length") {
+			continue
+		}
+		for _, v := range vals {
+			w.Header().Add(k, v)
+		}
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(rec.Code)
+	_, _ = w.Write(body)
 }
 
 func (s *Server) allowedPathAndMethod(method, p string) bool {
@@ -160,6 +208,18 @@ func (s *Server) allowedPathAndMethod(method, p string) bool {
 		return false
 	}
 
+	if p == "/api/v1/projects" {
+		return method == http.MethodPost
+	}
+	if p == "/api/v1/projects/initialize" {
+		return method == http.MethodPost
+	}
+	if isExactProjectItemPath(p) {
+		return method == http.MethodPut
+	}
+	if p == "/api/v1/orchestrators" || p == "/api/v1/orchestrators/delegate" {
+		return method == http.MethodPost
+	}
 	if p == "/api/v1/agents/readiness/ensure" {
 		return method == http.MethodPost
 	}
@@ -241,7 +301,7 @@ func allowedSessionGetTail(tail []string) bool {
 
 func isAgentModelsPath(p string) bool {
 	parts := strings.Split(strings.Trim(p, "/"), "/")
-	return len(parts) == 5 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "agents" && parts[3] != "" && parts[4] == "models"
+	return len(parts) == 5 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "agents" && IsAllowedWebAgent(parts[3]) && parts[4] == "models"
 }
 
 func isAgentAccountSessionPath(p string) bool {
@@ -251,7 +311,7 @@ func isAgentAccountSessionPath(p string) bool {
 
 func isAgentUpdateAdvisoryPath(p string) bool {
 	parts := strings.Split(strings.Trim(p, "/"), "/")
-	return len(parts) == 5 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "agents" && parts[3] != "" && parts[4] == "update-advisory"
+	return len(parts) == 5 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "agents" && IsAllowedWebAgent(parts[3]) && parts[4] == "update-advisory"
 }
 
 func safePathSegments(parts []string) bool {
@@ -266,7 +326,7 @@ func safePathSegments(parts []string) bool {
 func allowedSessionPostTail(tail []string) bool {
 	if len(tail) == 1 {
 		switch tail[0] {
-		case "send", "chat-view":
+		case "send", "chat-view", "provider-switch":
 			return true
 		}
 	}

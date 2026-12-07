@@ -1,0 +1,70 @@
+# ao-web
+
+Local browser front for [Agent Orchestrator](https://github.com/OrchestratorInc/agent-orchestrator). A small Go process sits in front of a running AO daemon, serves the official v0.15.9 renderer, and handles login, Host/Origin checks, and `/mux` proxying.
+
+This is not the desktop app. Electron, tray, updater, and native computer-use stay in AO.
+
+## Status
+
+Public source snapshot. No tagged release yet. Bind to loopback unless you have a reason not to.
+
+The served UI is the official AO v0.15.9 renderer: `official-renderer-v0159/` built by `scripts/build-official-frontend.sh` into `internal/web/ui`. The leftover `frontend/` tree is not what the BFF embeds.
+
+Container image notes: [`deploy/openshell/README.md`](deploy/openshell/README.md). Local docker build/run is **NOT RUN** until a linux/amd64 Docker engine is available. CI defines `docker build --platform linux/amd64 -t ao-web:ci .` with no push, no registry login, and no GHCR/Release. That job is a workflow definition, not a completed local run. Do not treat code review PASS as a usable image.
+
+## Requirements
+
+- Go 1.26 (see `docs/GO-VERSION.md`; language floor is 1.22 `http.FileServerFS`)
+- A running AO daemon (default `http://127.0.0.1:3001`)
+- Node 22+ to rebuild the official renderer
+
+## Run
+
+```bash
+read -rs -p "Web login token: " AO_WEB_LOGIN_TOKEN; echo
+export AO_WEB_LOGIN_TOKEN
+go run ./cmd/ao-web
+```
+
+Open http://127.0.0.1:8080 and type the same token.
+
+`.env.example` lists the variables. The process does not load `.env` itself; export them in the shell.
+
+## Environment
+
+| Name | Default | Notes |
+| --- | --- | --- |
+| `AO_WEB_LISTEN` | `127.0.0.1:8080` | Bind address. |
+| `AO_WEB_AO_URL` | `http://127.0.0.1:3001` | AO daemon. `http` only. |
+| `AO_WEB_PUBLIC_URL` | empty | Public origin used for Host/Origin checks when you are not on loopback. |
+| `AO_WEB_LOGIN_TOKEN` | required | Shared login secret. Not an AO account token. |
+| `AO_WEB_SESSION_SECRET` | random each start | base64, at least 32 bytes after decode. Unset means restart drops cookies. |
+| `AO_WEB_SESSION_TTL` | `12h` | Session cookie lifetime. |
+| `AO_WEB_COOKIE_SECURE` | unset | Set `1` for `Secure` cookies (https). |
+
+## Token rotation
+
+Change `AO_WEB_LOGIN_TOKEN` and restart. The old token cannot log in. Cookies already issued stay valid until TTL, unless you also rotate `AO_WEB_SESSION_SECRET`.
+
+ADO PATs belong to the OpenShell provider. This process never takes them.
+
+## Develop
+
+```bash
+go test -race ./internal/web ./cmd/ao-web
+go vet ./internal/web ./cmd/ao-web
+go build -o /tmp/ao-web ./cmd/ao-web
+bash scripts/verify-embedded-ui.sh
+```
+
+`verify-embedded-ui.sh` rebuilds the official renderer and checks CSP plus `/assets/` refs (Vite hashes are not bit-stable). Renderer tests that belong with agent visibility: `npx vitest run --config vite.renderer.config.ts src/renderer/lib/agent-options.test.ts`. Vite/CSP config only: `vite.renderer.config.test.ts`. Do not treat leftover `frontend/` (`cd frontend && npm test`), local Docker build/run, live Pi Chat, full Playwright, or live Azure DevOps as passed unless you ran them.
+
+Web agent pickers default to `pi,opencode`. Override with `VITE_AO_WEB_VISIBLE_AGENTS` before the build script; see `docs/Web-agent-visibility.md`.
+
+## License
+
+Original ao-web code is Apache License 2.0. The official renderer at tag v0.15.9 (`b9504148a7f87ec8e3f1ba7284870dfe63bfe406`) has an Apache-2.0 LICENSE file; its `frontend/package.json` and `product-ui` declare MIT. Details: [NOTICE](NOTICE), [docs/UPSTREAM-ATTRIBUTION.md](docs/UPSTREAM-ATTRIBUTION.md), [docs/LICENSE-AUDIT.md](docs/LICENSE-AUDIT.md).
+
+## Security
+
+See [SECURITY.md](SECURITY.md). Report vulnerabilities privately; do not open a public issue.

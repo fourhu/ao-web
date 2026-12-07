@@ -1,0 +1,31 @@
+name: Feature
+description: Ask for a behavior change
+title: "[feat] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is painful or missing today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What you want it to do. Keep it local-BFF scoped; desktop-only features belong upstream.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Auth
+        - Proxy allowlist
+        - Renderer / chat
+        - Docs / CI
+        - Other
+    validations:
+      required: true

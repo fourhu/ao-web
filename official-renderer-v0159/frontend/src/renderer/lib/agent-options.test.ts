@@ -1,4 +1,4 @@
-import { AGENT_OPTIONS, agentLabel } from "./agent-options";
+import { AGENT_OPTIONS, agentLabel, isWebAgentVisible } from "./agent-options";
 
 describe("AGENT_OPTIONS", () => {
 	it("offers fx as a spawn harness exactly once", () => {
@@ -19,5 +19,14 @@ describe("AGENT_OPTIONS", () => {
 		expect(AGENT_OPTIONS).toContain("opencode-v2");
 		expect(agentLabel("opencode-v2")).toBe("OpenCode 2");
 		expect(agentLabel("opencode")).toBe("OpenCode");
+	});
+
+	it("narrows Web picker targets to pi and opencode", () => {
+		vi.stubEnv("VITE_AO_WEB", "1");
+		expect(isWebAgentVisible("pi")).toBe(true);
+		expect(isWebAgentVisible("opencode")).toBe(true);
+		expect(isWebAgentVisible("claude-code")).toBe(false);
+		expect(isWebAgentVisible("opencode-v2")).toBe(false);
+		vi.unstubAllEnvs();
 	});
 });

@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go test and build
+    runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      # v4.4.0 — https://github.com/actions/checkout/releases/tag/v4.4.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # v5.6.0 — https://github.com/actions/setup-go/releases/tag/v5.6.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: "1.26.x"
+      - name: Test
+        run: go test -race ./internal/web ./cmd/ao-web
+      - name: Vet
+        run: go vet ./internal/web ./cmd/ao-web
+      - name: Build
+        run: go build -o /tmp/ao-web ./cmd/ao-web
+
+  renderer:
+    name: Official renderer build and embed check
+    runs-on: ubuntu-latest
+    steps:
+      # v4.4.0 — https://github.com/actions/checkout/releases/tag/v4.4.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # v4.4.0 — https://github.com/actions/setup-node/releases/tag/v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: official-renderer-v0159/frontend/package-lock.json
+      - name: Install renderer deps
+        working-directory: official-renderer-v0159/frontend
+        run: npm ci --ignore-scripts
+      - name: Renderer config tests
+        working-directory: official-renderer-v0159/frontend
+        run: npx vitest run --config vite.renderer.config.ts vite.renderer.config.test.ts
+      - name: Rebuild embedded UI and check CSP/assets
+        run: bash scripts/verify-embedded-ui.sh
+      # v5.6.0 — https://github.com/actions/setup-go/releases/tag/v5.6.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: "1.26.x"
+      - name: Go tests against rebuilt embed
+        env:
+          GOTOOLCHAIN: local
+        run: go test -race ./internal/web
+
+  image:
+    name: Docker linux/amd64 build (no push)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # v4.4.0 — https://github.com/actions/checkout/releases/tag/v4.4.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Build linux/amd64 image
+        run: docker build --platform linux/amd64 -t ao-web:ci .
+      # No docker login, no GHCR, no Release, no secrets, no push.

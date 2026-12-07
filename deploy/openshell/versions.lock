@@ -1,0 +1,42 @@
+# IMG-01 pinned sources. Checksums are GitHub release asset digests or npm dist.integrity.
+# Do not invent download URLs. AO linux/amd64 has no headless tarball; use the official .deb
+# and copy resources/daemon + acp-runtime only (no Electron).
+
+AO_VERSION=0.15.9
+AO_COMMIT=b9504148a7f87ec8e3f1ba7284870dfe63bfe406
+AO_RELEASE_REPO=https://github.com/OrchestratorInc/agent-orchestrator
+AO_LINUX_DEB_URL=https://github.com/OrchestratorInc/agent-orchestrator/releases/download/v0.15.9/agent-orchestrator-linux-x64.deb
+AO_LINUX_DEB_SHA256=ef692a87255819fbb99c5fad06bb9c8b6ddcce3c111ea75a5e947c93974f44dc
+AO_LINUX_APPIMAGE_URL=https://github.com/OrchestratorInc/agent-orchestrator/releases/download/v0.15.9/agent-orchestrator-linux-x64.AppImage
+AO_LINUX_APPIMAGE_SHA256=3a3e64b3956a37a5f1be71c46ce9a9952bddb946cbad465ad5eab72bc1ff146a
+# Official headless host tarball exists only for linux-arm64 in this release; amd64 uses .deb extract.
+AO_HOST_LINUX_ARM64_URL=https://github.com/OrchestratorInc/agent-orchestrator/releases/download/v0.15.9/ao-host-linux-arm64.tar.gz
+AO_HOST_LINUX_ARM64_SHA256=241e64b3560c6d3e707b7f1a3211cb1b2bce7e3dedda1ed54338d32eac1ceb0b
+
+PI_NPM_NAME=@earendil-works/pi-coding-agent
+PI_NPM_VERSION=1.8.0
+PI_NPM_TARBALL=https://registry.npmjs.org/@earendil-works/pi-coding-agent/-/pi-coding-agent-1.8.0.tgz
+PI_NPM_INTEGRITY=sha512-0ZsEDc+/Gl/ag6TNpPGecIWfC0DGsaVJonAT/8erGfBbSBwd8y/MQHZ-27uKT6SdWRsNjORQgcOz+dBILLep5g==
+PI_LICENSE=MIT
+
+OPENCODE_VERSION=2.4.5
+OPENCODE_RELEASE_REPO=https://github.com/anomalyco/opencode
+OPENCODE_LINUX_X64_URL=https://github.com/anomalyco/opencode/releases/download/v2.4.5/opencode-linux-x64.tar.gz
+OPENCODE_LINUX_X64_SHA256=51a439e5522d4dd05c2ac8e97cf3cfddeffdc3d4116f644acb901741d940fdff
+OPENCODE_SHA256SUMS_URL=https://github.com/anomalyco/opencode/releases/download/v2.4.5/SHA256SUMS
+AO_HARNESS_OPENCODE=opencode
+
+ADO_MCP_NPM_NAME=@azure-devops/mcp
+ADO_MCP_NPM_VERSION=2.11.1
+ADO_MCP_NPM_TARBALL=https://registry.npmjs.org/@azure-devops/mcp/-/mcp-2.11.1.tgz
+ADO_MCP_NPM_INTEGRITY=sha512-rQO7AOEBmB9aA5uWUbNUzDyPUVG4A/gFh9zfhUZagaG40IkNA2ypur2adVZpsl9pVsrXW+r3fjc+fmCdODSymg==
+ADO_MCP_BIN=mcp-server-azuredevops
+ADO_MCP_LICENSE=MIT
+
+BUN_VERSION=1.3.9
+BUN_LINUX_X64_URL=https://github.com/oven-sh/bun/releases/download/bun-v1.3.9/bun-linux-x64.zip
+BUN_LINUX_X64_SHA256=4680e80e44e32aa718560ceae85d22ecfbf2efb8f3641782e35e4b7efd65a1aa
+
+NODE_MAJOR=24
+GO_IMAGE=golang:1.26.11-bookworm
+GO_LANGUAGE=1.26

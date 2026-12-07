@@ -1,0 +1,40 @@
+name: Bug
+description: Something does not work as documented
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Use a [security advisory](https://github.com/fourhu/ao-web/security/advisories/new) for vulnerabilities. Do not paste login tokens or cookies here.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what you got.
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit
+      placeholder: git rev-parse HEAD
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Login / session cookie
+        - Proxy / mux
+        - Embedded UI (official renderer)
+        - Leftover local adapters (not served)
+        - Docs / CI
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Repro
+      description: Commands, env vars (redact secrets), and logs.
+    validations:
+      required: true

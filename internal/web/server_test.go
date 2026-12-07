@@ -163,7 +163,7 @@ func TestRendererReadRoutesAreExplicitlyWhitelisted(t *testing.T) {
 		"/api/v1/agents/install-jobs",
 		"/api/v1/agents/accounts",
 		"/api/v1/agents/accounts/sessions/abc",
-		"/api/v1/agents/claude-code/update-advisory",
+		"/api/v1/agents/pi/update-advisory",
 		"/api/v1/agents/chat/unavailable",
 		"/api/v1/kept-artifacts",
 		"/api/v1/automations",
@@ -777,5 +777,197 @@ func TestConversationRouteStillWhitelistedStrictly(t *testing.T) {
 
 	if rr.Code != http.StatusNotFound {
 		t.Fatalf("expected 404, got %d", rr.Code)
+	}
+}
+
+func doAuthedJSON(t *testing.T, srv *Server, cookie *http.Cookie, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Host = "127.0.0.1:8080"
+	req.Header.Set("Origin", "http://127.0.0.1:8080")
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+	return rr
+}
+
+func TestWebAgentPolicyAllowsPiAndOpenCodeWrites(t *testing.T) {
+	var calls []string
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+r.URL.Path)
+		w.WriteHeader(http.StatusOK)
+	})
+	cookie := login(t, srv)
+	cases := []struct {
+		method, path, body string
+	}{
+		{http.MethodPost, "/api/v1/projects", `{"path":"/tmp/demo","config":{"worker":{"agent":"pi"},"orchestrator":{"agent":"opencode"}}}`},
+		{http.MethodPut, "/api/v1/projects/proj-1", `{"displayName":"demo","config":{"worker":{"agent":"pi"}}}`},
+		{http.MethodPost, "/api/v1/orchestrators", `{"projectId":"proj-1"}`},
+		{http.MethodPost, "/api/v1/orchestrators/delegate", `{"projectId":"proj-1","brief":"x","agent":"pi"}`},
+		{http.MethodPost, "/api/v1/sessions/abc/provider-switch", `{"targetHarness":"opencode"}`},
+		{http.MethodPost, "/api/v1/projects/initialize", `{"path":"/tmp/demo"}`},
+	}
+	for _, tc := range cases {
+		rr := doAuthedJSON(t, srv, cookie, tc.method, tc.path, tc.body)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("%s %s: expected 200, got %d body=%s", tc.method, tc.path, rr.Code, rr.Body.String())
+		}
+	}
+	if len(calls) != len(cases) {
+		t.Fatalf("expected %d upstream calls, got %d %v", len(cases), len(calls), calls)
+	}
+}
+
+func TestWebAgentPolicyRejectsDisallowedHarnesses(t *testing.T) {
+	var calls int
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusOK)
+	})
+	cookie := login(t, srv)
+	cases := []struct {
+		method, path, body string
+	}{
+		{http.MethodPost, "/api/v1/projects", `{"path":"/tmp/demo","config":{"worker":{"agent":"claude-code"}}}`},
+		{http.MethodPut, "/api/v1/projects/proj-1", `{"config":{"orchestrator":{"agent":"codex"}}}`},
+		{http.MethodPost, "/api/v1/orchestrators/delegate", `{"projectId":"proj-1","brief":"x","agent":"cursor"}`},
+		{http.MethodPost, "/api/v1/sessions/abc/provider-switch", `{"targetHarness":"opencode-v2"}`},
+		{http.MethodPut, "/api/v1/projects/proj-1", `{"config":{"reviewers":[{"harness":"claude-code"}]}}`},
+	}
+	for _, tc := range cases {
+		rr := doAuthedJSON(t, srv, cookie, tc.method, tc.path, tc.body)
+		if rr.Code != http.StatusForbidden {
+			t.Fatalf("%s %s: expected 403, got %d body=%s", tc.method, tc.path, rr.Code, rr.Body.String())
+		}
+	}
+	if calls != 0 {
+		t.Fatalf("disallowed agents must not reach AO, got %d calls", calls)
+	}
+}
+
+func TestAgentsListIsFilteredToPiAndOpenCode(t *testing.T) {
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"supported":[{"id":"claude-code","label":"Claude"},{"id":"pi","label":"Pi"},{"id":"opencode","label":"OpenCode"}],"installed":[{"id":"codex","label":"Codex"}],"authorized":[]}`))
+	})
+	cookie := login(t, srv)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/agents", nil)
+	req.Host = "127.0.0.1:8080"
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rr.Code)
+	}
+	body := rr.Body.String()
+	if strings.Contains(body, "claude-code") || strings.Contains(body, "codex") {
+		t.Fatalf("filtered list leaked disallowed agents: %s", body)
+	}
+	if !strings.Contains(body, `"id":"pi"`) || !strings.Contains(body, `"id":"opencode"`) {
+		t.Fatalf("filtered list missing allowed agents: %s", body)
+	}
+}
+
+func TestAgentCatalogEndpointsFilterAndKeepOrdinaryResources(t *testing.T) {
+	var paths []string
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/agents/readiness":
+			_, _ = w.Write([]byte(`{"agents":[{"id":"claude-code","label":"Claude"},{"id":"pi","label":"Pi"}]}`))
+		case "/api/v1/agents/installers":
+			_, _ = w.Write([]byte(`{"agents":[{"agentId":"codex"},{"agentId":"opencode"}]}`))
+		case "/api/v1/agents/auth-plans":
+			_, _ = w.Write([]byte(`{"plans":[{"agentId":"cursor"},{"agentId":"pi"}]}`))
+		case "/api/v1/agents/install-jobs":
+			_, _ = w.Write([]byte(`{"jobs":[{"target":"tmux"},{"target":"claude-code"},{"target":"pi"}]}`))
+		case "/api/v1/settings":
+			_, _ = w.Write([]byte(`{"ok":true,"hint":"claude-code"}`))
+		default:
+			w.WriteHeader(http.StatusTeapot)
+		}
+	})
+	cookie := login(t, srv)
+	get := func(path string) string {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Host = "127.0.0.1:8080"
+		req.AddCookie(cookie)
+		rr := httptest.NewRecorder()
+		srv.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("%s status %d body=%s", path, rr.Code, rr.Body.String())
+		}
+		return rr.Body.String()
+	}
+	if body := get("/api/v1/agents/readiness"); strings.Contains(body, "claude-code") || !strings.Contains(body, `"id":"pi"`) {
+		t.Fatalf("readiness: %s", body)
+	}
+	if body := get("/api/v1/agents/installers"); strings.Contains(body, "codex") || !strings.Contains(body, "opencode") {
+		t.Fatalf("installers: %s", body)
+	}
+	if body := get("/api/v1/agents/auth-plans"); strings.Contains(body, "cursor") || !strings.Contains(body, `"agentId":"pi"`) {
+		t.Fatalf("auth-plans: %s", body)
+	}
+	jobs := get("/api/v1/agents/install-jobs")
+	if strings.Contains(jobs, "claude-code") || !strings.Contains(jobs, "tmux") || !strings.Contains(jobs, `"target":"pi"`) {
+		t.Fatalf("install-jobs: %s", jobs)
+	}
+	settings := get("/api/v1/settings")
+	if !strings.Contains(settings, "claude-code") {
+		t.Fatalf("ordinary resource must not be rewritten: %s", settings)
+	}
+}
+
+func TestDisallowedAgentModelsAndEnsureAreBlocked(t *testing.T) {
+	var upstream []string
+	var lastEnsure string
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		upstream = append(upstream, r.Method+" "+r.URL.Path)
+		if r.URL.Path == "/api/v1/agents/readiness/ensure" {
+			b, _ := io.ReadAll(r.Body)
+			lastEnsure = string(b)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"agents":[{"id":"pi"},{"id":"claude-code"}]}`))
+	})
+	cookie := login(t, srv)
+
+	rr := doAuthedJSON(t, srv, cookie, http.MethodGet, "/api/v1/agents/claude-code/models", "")
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("claude-code models: expected 404, got %d", rr.Code)
+	}
+	rr = doAuthedJSON(t, srv, cookie, http.MethodGet, "/api/v1/agents/claude-code/update-advisory", "")
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("claude-code update-advisory: expected 404, got %d", rr.Code)
+	}
+	rr = doAuthedJSON(t, srv, cookie, http.MethodGet, "/api/v1/agents/pi/models", "")
+	if rr.Code != http.StatusOK {
+		t.Fatalf("pi models: expected 200, got %d", rr.Code)
+	}
+	rr = doAuthedJSON(t, srv, cookie, http.MethodPost, "/api/v1/agents/readiness/ensure", `{"purpose":"display","agentIds":["claude-code"]}`)
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("ensure claude-code: expected 403, got %d", rr.Code)
+	}
+	rr = doAuthedJSON(t, srv, cookie, http.MethodPost, "/api/v1/agents/readiness/ensure", `{"purpose":"display"}`)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("ensure rewrite: expected 200, got %d body=%s", rr.Code, rr.Body.String())
+	}
+	if strings.Contains(rr.Body.String(), "claude-code") {
+		t.Fatalf("ensure response leaked: %s", rr.Body.String())
+	}
+	if !strings.Contains(lastEnsure, "pi") || !strings.Contains(lastEnsure, "opencode") {
+		t.Fatalf("ensure body not rewritten: %s", lastEnsure)
+	}
+	rr = doAuthedJSON(t, srv, cookie, http.MethodPost, "/api/v1/automations", `{"displayName":"x","kind":"worker","projectId":"p","prompt":"p","timezone":"UTC","harness":"codex"}`)
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("automation harness: expected 403, got %d", rr.Code)
+	}
+	for _, u := range upstream {
+		if strings.Contains(u, "claude-code") || strings.Contains(u, "automations") {
+			t.Fatalf("disallowed request reached upstream: %v", upstream)
+		}
 	}
 }

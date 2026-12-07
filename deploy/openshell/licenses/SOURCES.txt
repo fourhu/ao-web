@@ -1,0 +1,24 @@
+Collected 2026-12-07. Do not replace these files with guessed license text.
+
+AO-LICENSE
+  url https://raw.githubusercontent.com/OrchestratorInc/agent-orchestrator/b9504148a7f87ec8e3f1ba7284870dfe63bfe406/LICENSE
+  sha256 1a2219722b7ef58364065e9073a2cb2831891eb147a785742a31431c9cddad1d
+  git blob (GH-01) 0963902dbd478bcf554d8d16ece3887338520535
+
+AO-WEB-LICENSE
+  url https://www.apache.org/licenses/LICENSE-2.0.txt
+  sha256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+
+Pi-LICENSE
+  url https://raw.githubusercontent.com/earendil-works/pi/v1.8.0/LICENSE
+  sha256 4780a6e9d4b2213784027092b8f305d49059728495fab1ddb93f3c6fb8b283c7
+
+OpenCode-LICENSE
+  url https://raw.githubusercontent.com/anomalyco/opencode/v2.4.5/LICENSE
+  sha256 625f0f619133f89bbbb2abe37369613dfa1885eba1e50d02170deb62bb42cb6b
+
+ADO-MCP-LICENSE.md
+  url https://raw.githubusercontent.com/microsoft/azure-devops-mcp/v2.11.1/LICENSE.md
+  sha256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
+  npm 2.11.1 license field: MIT
+  repo has LICENSE.md, not LICENSE, at tag v2.11.1

@@ -1,0 +1,9 @@
+{
+  "name": "ao-web-image-tools",
+  "private": true,
+  "description": "Pinned Pi CLI and Azure DevOps MCP for the OpenShell image",
+  "dependencies": {
+    "@azure-devops/mcp": "2.11.1",
+    "@earendil-works/pi-coding-agent": "1.8.0"
+  }
+}

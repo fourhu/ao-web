@@ -2,12 +2,14 @@
 
 This repository's browser migration work uses the official AO renderer as the only direct renderer source:
 
-- AO upstream repository: `https://github.com/aoagents/agent-orchestrator`
-- Active renderer commit: `b9504148a7f87ec8e3f1ba7284870dfe63bfe406` (AO v0.15.9, matching the daemon baseline)
+- Canonical upstream: `https://github.com/OrchestratorInc/agent-orchestrator`
+- Active renderer commit: `b9504148a7f87ec8e3f1ba7284870dfe63bfe406` (tag `v0.15.9`, matching the daemon baseline)
+- LICENSE at that commit: https://github.com/OrchestratorInc/agent-orchestrator/blob/b9504148a7f87ec8e3f1ba7284870dfe63bfe406/LICENSE (blob `0963902dbd478bcf554d8d16ece3887338520535`, Apache License 2.0 text)
+- Historical URL `https://github.com/aoagents/agent-orchestrator` currently redirects elsewhere and is not the license source
 - Previously evaluated nightly renderer: `960f87cc712d486d14aa0affb74491dacfd4b661`, preserved for comparison only
 - Historical browser-server reference only: local Polymath mirror `polymath-ventures/agent-orchestrator-fscked`
 
-The referenced repositories are reviewed under Apache-2.0 repository licensing context. Any redistributed upstream source keeps its upstream headers and license obligations; dependency-level licensing remains a release-time review item.
+Original ao-web code is Apache-2.0. Redistributed upstream source keeps its own headers and package.json licenses (renderer/`product-ui` MIT, `cloud-client` Apache-2.0). npm dependency licenses remain a release-time review item; see `docs/LICENSE-AUDIT.md`.
 
 ## What is reused in this phase
 

@@ -1,4 +1,4 @@
-Source repository: https://github.com/aoagents/agent-orchestrator
+Source repository: https://github.com/OrchestratorInc/agent-orchestrator
 Pinned upstream commit: b9504148a7f87ec8e3f1ba7284870dfe63bfe406
 Upstream version: v0.15.9
 Migration mode: VITE_NO_ELECTRON=1 browser renderer staging
