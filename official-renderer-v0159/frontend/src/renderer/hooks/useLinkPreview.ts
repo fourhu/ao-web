@@ -38,6 +38,7 @@ function linkPreviewQueryOptions(url: string) {
 
 /** Loads a preview into the cache a hover reads, and resolves with it. Never rejects. */
 export async function preloadLinkPreview(url: string): Promise<LinkPreview | undefined> {
+	if (import.meta.env.VITE_AO_WEB === "1") return undefined;
 	await queryClient.prefetchQuery(linkPreviewQueryOptions(url));
 	return queryClient.getQueryData<LinkPreview>(linkPreviewQueryKey(url));
 }
@@ -75,10 +76,11 @@ function cachedSnapshot(url: string): LinkPreviewSnapshot {
  * returned for the current one.
  */
 export function useLinkPreview(url: string, enabled: boolean) {
+	const shouldFetch = enabled && import.meta.env.VITE_AO_WEB !== "1";
 	const [snapshot, setSnapshot] = useState<LinkPreviewSnapshot>(() => cachedSnapshot(url));
 
 	useEffect(() => {
-		if (!enabled || !url) {
+		if (!shouldFetch || !url) {
 			// A failure only applies to the hover that saw it.
 			setSnapshot((previous) => (previous.url === url && !previous.isError && !previous.expired ? previous : cachedSnapshot(url)));
 			return;
@@ -99,13 +101,13 @@ export function useLinkPreview(url: string, enabled: boolean) {
 			window.clearTimeout(settleTimer);
 			unsubscribe();
 		};
-	}, [enabled, url]);
+	}, [shouldFetch, url]);
 
 	const current = snapshot.url === url ? snapshot : cachedSnapshot(url);
 	const settledEmpty = current.data === undefined && (current.isError || current.expired);
 	return {
 		data: current.data,
-		isPending: enabled && current.data === undefined && !settledEmpty,
+		isPending: shouldFetch && current.data === undefined && !settledEmpty,
 		isError: settledEmpty,
 	};
 }

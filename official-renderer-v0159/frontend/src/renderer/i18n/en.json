@@ -4073,6 +4073,8 @@
 	"remote.noSessionId": "Remote host did not return a session ID",
 	"remote.directoryPicker.title": "Choose a folder on {{host}}",
 	"remote.directoryPicker.description": "Browse folders on the selected remote host.",
+	"remote.directoryPicker.localTitle": "Choose a local folder",
+	"remote.directoryPicker.localDescription": "Browse folders on the machine running AO.",
 	"remote.directoryPicker.close": "Close folder picker",
 	"remote.directoryPicker.path": "Folder path on host",
 	"remote.directoryPicker.go": "Go",

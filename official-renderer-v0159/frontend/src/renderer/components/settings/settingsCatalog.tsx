@@ -189,6 +189,7 @@ const globalSettingsCatalog: SettingsCatalogItem[] = [
 	},
 	{
 		id: "help",
+		visible: () => import.meta.env.VITE_AO_WEB !== "1",
 		icon: CircleHelp,
 		label: (t) => t("settings.help"),
 		render: (t, titleHidden) => (

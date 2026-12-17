@@ -21,7 +21,9 @@ export interface CloudGate {
 }
 
 export function useCloudGate(enabled = true): CloudGate {
-	const { settings, isLoading } = useSettings(undefined, enabled);
+	const isAoWeb = import.meta.env.VITE_AO_WEB === "1";
+	const { settings, isLoading } = useSettings(undefined, enabled && !isAoWeb);
+	if (isAoWeb) return { cloudEnabled: false, localEnabled: true, client: "", loading: false };
 	return {
 		cloudEnabled: settings?.cloudEnabled ?? false,
 		localEnabled: settings?.localEnabled ?? true,

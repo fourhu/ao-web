@@ -5,18 +5,19 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 pass() { echo "PASS: $*"; }
 
 cd "$ROOT"
-for f in Dockerfile .dockerignore deploy/openshell/entrypoint.sh deploy/openshell/versions.lock deploy/openshell/provider-azure-devops.example.yaml deploy/openshell/README.md scripts/extract-ao-linux-daemon.sh deploy/openshell/licenses/AO-LICENSE deploy/openshell/licenses/AO-WEB-LICENSE deploy/openshell/licenses/Pi-LICENSE deploy/openshell/licenses/OpenCode-LICENSE deploy/openshell/licenses/ADO-MCP-LICENSE.md deploy/openshell/licenses/NOTICE deploy/openshell/GO-TOOLCHAIN.md; do
+for f in Dockerfile .dockerignore deploy/openshell/entrypoint.sh deploy/openshell/versions.lock deploy/openshell/provider-azure-devops.example.yaml deploy/openshell/README.md scripts/extract-ao-linux-daemon.sh scripts/run-daemon.sh deploy/openshell/licenses/AO-LICENSE deploy/openshell/licenses/AO-WEB-LICENSE deploy/openshell/licenses/Pi-LICENSE deploy/openshell/licenses/OpenCode-LICENSE deploy/openshell/licenses/ADO-MCP-LICENSE.md deploy/openshell/licenses/NOTICE deploy/openshell/GO-TOOLCHAIN.md; do
   [[ -f "$f" ]] || fail "missing $f"
 done
 pass "required files exist"
 
-if git grep -nF 'github.com/fourhu/ao/' -- Dockerfile deploy/openshell scripts >/dev/null 2>&1; then
+source_paths=(Dockerfile deploy/openshell scripts ':!scripts/verify-openshell-image-static.sh')
+if git grep -nF 'github.com/fourhu/ao/' -- "${source_paths[@]}" >/dev/null 2>&1; then
   fail "forbidden source github.com/fourhu/ao"
 fi
-if git grep -nF 'victor-software-house/pi' -- Dockerfile deploy/openshell scripts >/dev/null 2>&1; then
+if git grep -nF 'victor-software-house/pi' -- "${source_paths[@]}" >/dev/null 2>&1; then
   fail "forbidden source victor-software-house/pi"
 fi
-if git grep -nF 'opencode-dev/opencode' -- Dockerfile deploy/openshell scripts >/dev/null 2>&1; then
+if git grep -nF 'opencode-dev/opencode' -- "${source_paths[@]}" >/dev/null 2>&1; then
   fail "forbidden source opencode-dev/opencode"
 fi
 pass "rejected draft URLs absent"

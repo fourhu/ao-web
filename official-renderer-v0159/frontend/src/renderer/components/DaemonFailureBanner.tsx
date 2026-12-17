@@ -116,7 +116,9 @@ function DaemonFailureContent({ status }: { status: DaemonStatus }) {
 							{restarting ? t("daemon.restarting") : t("daemon.restart")}
 						</Button>
 					) : null}
-					<Button variant="ghost" size="sm" disabled={reporting} onClick={() => void report()}>{t(reporting ? "report.opening" : "report.action")}</Button>
+					{import.meta.env.VITE_AO_WEB !== "1" && (
+						<Button variant="ghost" size="sm" disabled={reporting} onClick={() => void report()}>{t(reporting ? "report.opening" : "report.action")}</Button>
+					)}
 					{reportError ? <p className="mt-2 text-error">{reportError}</p> : null}
 					{restartError ? <p className="mt-2 text-error">{restartError}</p> : null}
 					{details ? (

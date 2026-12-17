@@ -96,6 +96,7 @@ export type CloneProjectInput = Pick<CloneRepositorySelection, "remoteUrl" | "de
 	ProjectAgentDefaults & CreateProjectSetup;
 
 const LAST_CLONE_DESTINATION_KEY = "ao.clone.lastDestinationParent";
+const isAoWeb = import.meta.env.VITE_AO_WEB === "1";
 const LAST_IMPORT_REMOTE_URL_KEY = "ao.import.lastRemoteUrl";
 const GIT_PREPARATION_ACTIONS = ["git_init", "git_commit", "create_remote_repository", "set_remote"] as const;
 const GIT_ACTION_LABELS: Record<string, string> = {
@@ -344,8 +345,15 @@ export function CreateProjectFlow({
 		void chooseDirectory(source === "workspace" ? "workspace" : "single_repo", presetPath ?? undefined);
 	};
 
+	const selectValidatedProject = (validation: ImportValidationResult, path = validation.root.repoPath) => {
+		if (isAoWeb && !hostId && !validation.root.hasCommit) {
+			setRepositorySetup(validation.root.isRepo ? "PROJECT_UNBORN" : "NOT_A_GIT_REPO");
+		}
+		setSelectedPath(path);
+	};
+
 	const chooseDirectory = async (kind: ProjectKind, presetPath?: string, preserveCurrentDialog = false) => {
-		if (hostId && !presetPath) {
+		if ((hostId || isAoWeb) && !presetPath) {
 			setRemoteBrowse({ kind, preserveCurrentDialog });
 			return;
 		}
@@ -411,7 +419,7 @@ export function CreateProjectFlow({
 					openProjectStep("blocked");
 					return;
 				}
-				if (validation.nextStep === "prepare_git") {
+				if (validation.nextStep === "prepare_git" && (!isAoWeb || hostId)) {
 					openProjectStep("prepare_git");
 					return;
 				}
@@ -423,17 +431,21 @@ export function CreateProjectFlow({
 					setModePickerOpen(false);
 					transitionFromFolder(() => {
 						applyProjectValidation();
-						setSelectedPath(path);
+						selectValidatedProject(validation, path);
 					});
 					return;
 				}
+				setModePickerOpen(false);
+				setFolderPickerOpen(false);
+				selectValidatedProject(validation, path);
+				return;
 			}
 			if (path && kind === "workspace") {
 				try {
 					const [validation, scan, ancestorWarning] = await Promise.all([
 						validateImportFolder(path, "workspace", hostId),
-						hostId ? Promise.resolve(null) : aoBridge.app.scanImportFolder({ path, mode: "workspace" }),
-						hostId ? Promise.resolve(undefined) : aoBridge.app.checkAncestorRepo(path).catch(() => undefined),
+						(hostId || isAoWeb) ? Promise.resolve(null) : aoBridge.app.scanImportFolder({ path, mode: "workspace" }),
+						(hostId || isAoWeb) ? Promise.resolve(undefined) : aoBridge.app.checkAncestorRepo(path).catch(() => undefined),
 					]);
 					const resolvedScan: ImportFolderScan = scan ?? { path: validation.root.repoPath, repos: [] };
 					setValidationScan(resolvedScan);
@@ -454,14 +466,6 @@ export function CreateProjectFlow({
 					setError(err instanceof Error ? err.message : t("createProject.couldNotAdd"));
 					setFolderPickerOpen(true);
 					return;
-				}
-			}
-			if (path) {
-				setModePickerOpen(false);
-				if (preserveCurrentDialog) transitionFromFolder(() => setSelectedPath(path));
-				else {
-					setSelectedPath(path);
-					setFolderPickerOpen(false);
 				}
 			}
 		} catch (err) {
@@ -993,12 +997,12 @@ export function CreateProjectFlow({
 				onChangeRemote={setProjectRemoteUrl}
 				onContinue={() => void prepareProjectGit()}
 				onContinueProject={() => {
-					if (projectValidation?.root.requiredActions.length) {
+					if ((!isAoWeb || hostId) && projectValidation?.root.requiredActions.length) {
 						setProjectImportStep("prepare_git");
 					} else if (projectValidation) {
 						setModePickerOpen(false);
 						setProjectImportStep(null);
-						setSelectedPath(projectValidation.root.repoPath);
+						selectValidatedProject(projectValidation);
 					}
 				}}
 				shake={projectImportShake}
@@ -1072,7 +1076,7 @@ export function CreateProjectFlow({
 				repositorySetupNeeded={repositorySetup !== null}
 				repositorySetupWarning={repositorySetupWarning}
 			/>
-			{hostId && hostLabel && remoteBrowse ? <RemoteDirectoryPicker
+			{remoteBrowse && !settingsOpen ? <RemoteDirectoryPicker
 				key={`${hostId}:${remoteBrowse.kind}`}
 				hostId={hostId}
 				hostLabel={hostLabel}

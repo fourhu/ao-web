@@ -3,6 +3,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ARTIFACT_SNAPSHOT_SCHEME } from "./src/shared/artifact-snapshot";
 import { contentSecurityPolicy } from "./vite.renderer.config";
 
+it("keeps Web resources on this origin and preserves local attachments", () => {
+	const directives = contentSecurityPolicy("build", true).split("; ");
+	expect(directives).toContain("connect-src 'self' data: blob:");
+	expect(directives).toContain("img-src 'self' data: blob:");
+	expect(directives).toContain("media-src 'self' blob:");
+	expect(directives).toContain("frame-src 'self'");
+	expect(directives).toContain("form-action 'self'");
+	expect(directives).toContain("frame-ancestors 'none'");
+	expect(directives.join(" ")).not.toMatch(/https?:|wss?:/);
+});
+
 describe("packaged renderer CSP", () => {
 	it.each(["build", "serve"] as const)("allows media from the app, loopback preview and control-plane origins in %s", (mode) => {
 		expect(contentSecurityPolicy(mode).split("; ").filter((directive) => directive.startsWith("media-src")))

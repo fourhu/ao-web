@@ -1445,6 +1445,7 @@ type PostHogInitOptions = NonNullable<Parameters<PostHogClient["init"]>[1]>;
 let posthog!: PostHogClient;
 
 async function loadPostHog(): Promise<PostHogClient> {
+	if (import.meta.env.VITE_AO_WEB === "1") throw new Error("Analytics is disabled in AO Web.");
 	return (await import("posthog-js/dist/module.full.no-external")).default;
 }
 
@@ -1506,6 +1507,7 @@ export function buildPostHogConfig(distinctId: string, identified = false): Post
 }
 
 export async function initTelemetry(): Promise<boolean> {
+	if (import.meta.env.VITE_AO_WEB === "1") return false;
 	if (initPromise) return initPromise;
 	const attempt = (async () => {
 		if (!POSTHOG_KEY) return false;

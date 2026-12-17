@@ -15,7 +15,8 @@ import { sentrySourceMaps } from "./vite.sentry";
 
 // Read once, when the renderer is built or served: a value that is neither
 // "on" nor "off" stops here instead of shipping a build that guessed.
-const TEAMS_FLAG = parseTeamsFlag(process.env.VITE_AO_TEAMS);
+const isAoWeb = process.env.VITE_AO_WEB === "1";
+const TEAMS_FLAG = isAoWeb ? "off" : parseTeamsFlag(process.env.VITE_AO_TEAMS);
 
 const POSTHOG_ORIGINS = (() => {
 	const configured = process.env.VITE_AO_POSTHOG_HOST?.trim() || DEFAULT_POSTHOG_HOST;
@@ -121,7 +122,23 @@ const CLOUD_CP_WS_ORIGINS = CLOUD_CP_ORIGINS.map((origin) => origin.replace(/^ht
 // all: a missing source works in dev and fails only in a packaged build, as
 // the cloud-terminal block in #4666 and the blob: attachment tiles did. Check
 // any new resource scheme against this list by hand.
-export function contentSecurityPolicy(mode: "build" | "serve"): string {
+export function contentSecurityPolicy(mode: "build" | "serve", web = isAoWeb): string {
+	if (web) {
+		return [
+			"default-src 'self'",
+			"script-src 'self' 'wasm-unsafe-eval'",
+			"style-src 'self' 'unsafe-inline'",
+			"img-src 'self' data: blob:",
+			"media-src 'self' blob:",
+			"font-src 'self' data:",
+			"connect-src 'self' data: blob:",
+			"frame-src 'self'",
+			"frame-ancestors 'none'",
+			"form-action 'self'",
+			"object-src 'none'",
+			"base-uri 'self'",
+		].join("; ");
+	}
 	return [
 		"default-src 'self'",
 		// 'wasm-unsafe-eval' lets @pierre/highlights compile its WebAssembly module;
@@ -221,7 +238,7 @@ const productUiReactBoundary: Plugin = {
 	},
 };
 
-const sentry = sentrySourceMaps();
+const sentry = isAoWeb ? { sourcemap: false as const, plugins: [] } : sentrySourceMaps();
 
 export default defineConfig({
 	define: {

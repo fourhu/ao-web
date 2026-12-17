@@ -505,10 +505,12 @@ export function GeneralSettingsSection({
 
 			<DataRetentionSection />
 
-			<SettingsSection title={t("settings.privacy")} grouped>
-				<TelemetryEventsRow />
-				<AnalyticsRow />
-			</SettingsSection>
+			{import.meta.env.VITE_AO_WEB !== "1" && (
+				<SettingsSection title={t("settings.privacy")} grouped>
+					<TelemetryEventsRow />
+					<AnalyticsRow />
+				</SettingsSection>
+			)}
 
 			{/* Advanced */}
 			<SettingsSection title={t("settings.advanced")} grouped>

@@ -167,7 +167,7 @@ func TestRendererReadRoutesAreExplicitlyWhitelisted(t *testing.T) {
 		"/api/v1/agents/chat/unavailable",
 		"/api/v1/kept-artifacts",
 		"/api/v1/automations",
-		"/api/v1/link-preview",
+		"/api/v1/fs/dirs",
 		"/api/v1/pr-preview",
 		"/api/v1/automations/automation-1/runs",
 		"/api/v1/notifications",
@@ -204,6 +204,45 @@ func TestRendererReadRoutesAreExplicitlyWhitelisted(t *testing.T) {
 	}
 	if len(calls) != 31 {
 		t.Fatalf("expected 31 upstream calls, got %d (%v)", len(calls), calls)
+	}
+}
+
+func TestDirectoryImportRequiresSessionAndTrustedOrigin(t *testing.T) {
+	var paths []string
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.RequestURI())
+		w.WriteHeader(http.StatusOK)
+	})
+	cookie := login(t, srv)
+	for _, tc := range []struct {
+		method, path, origin string
+		authenticated        bool
+		want                 int
+	}{
+		{"GET", "/api/v1/fs/dirs?path=%2Fsome%20folder", "", false, http.StatusUnauthorized},
+		{"GET", "/api/v1/fs/dirs?path=%2Fsome%20folder", "", true, http.StatusOK},
+		{"POST", "/api/v1/imports/validate", "https://elsewhere.example", true, http.StatusForbidden},
+		{"POST", "/api/v1/imports/validate", "http://127.0.0.1:8080", true, http.StatusOK},
+		{"GET", "/api/v1/link-preview", "", true, http.StatusNotFound},
+		{"GET", "/api/cloud/v1/remote-hosts", "", true, http.StatusNotFound},
+		{"GET", "/api/v1/telemetry/identity", "", true, http.StatusNotFound},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(`{"importKind":"project","path":"/some folder"}`))
+		req.Host = "127.0.0.1:8080"
+		if tc.origin != "" {
+			req.Header.Set("Origin", tc.origin)
+		}
+		if tc.authenticated {
+			req.AddCookie(cookie)
+		}
+		rr := httptest.NewRecorder()
+		srv.ServeHTTP(rr, req)
+		if rr.Code != tc.want {
+			t.Errorf("%s %s got %d, want %d", tc.method, tc.path, rr.Code, tc.want)
+		}
+	}
+	if got := strings.Join(paths, ","); got != "/api/v1/fs/dirs?path=%2Fsome%20folder,/api/v1/imports/validate" {
+		t.Fatalf("unexpected upstream requests: %s", got)
 	}
 }
 

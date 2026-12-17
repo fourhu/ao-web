@@ -3,7 +3,7 @@
 # Does not log secrets. Does not accept a raw ADO PAT.
 set -euo pipefail
 
-PLACEHOLDER_RE='^openshell:resolve:env:[A-Za-Z0-9_]+$'
+PLACEHOLDER_RE='^openshell:resolve:env:[A-Za-z0-9_]+$'
 BASIC_USER="${ADO_BASIC_USER:-ado}"
 AO_LISTEN="${AO_LISTEN:-127.0.0.1}"
 AO_PORT="${AO_PORT:-3001}"
@@ -177,8 +177,6 @@ shutdown() {
 
 main() {
   umask 077
-  export DO_NOT_TRACK="${DO_NOT_TRACK:-1}"
-  export AO_TELEMETRY_REMOTE="${AO_TELEMETRY_REMOTE:-off}"
   export AO_PORT AO_DATA_DIR AO_WEB_LISTEN AO_WEB_AO_URL
   mkdir -p "$AO_DATA_DIR" "$(dirname "$PI_MCP_PATH")" "$(dirname "$OPENCODE_CONFIG_PATH")"
 
@@ -191,7 +189,7 @@ main() {
 
   trap shutdown TERM INT
   log "starting AO daemon on ${AO_LISTEN}:${AO_PORT}"
-  ao daemon &
+  ao-web-daemon &
   AO_PID=$!
   if ! wait_http "http://127.0.0.1:${AO_PORT}/healthz" 60; then
     if wait_http "http://127.0.0.1:${AO_PORT}/readyz" 5; then

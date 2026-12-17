@@ -861,13 +861,15 @@ export function buildCommands(ctx: CommandPaletteContext, t: TFunction = appI18n
 		keywords: ["dark", "light", "appearance"],
 		action: { kind: "toggle-theme" },
 	});
-	items.push({
-		id: "global-report-problem",
-		group: "global",
-		title: t("report.action"),
-		keywords: ["bug", "report", "issue", "triage", "feedback"],
-		action: { kind: "report-problem" },
-	});
+	if (import.meta.env.VITE_AO_WEB !== "1") {
+		items.push({
+			id: "global-report-problem",
+			group: "global",
+			title: t("report.action"),
+			keywords: ["bug", "report", "issue", "triage", "feedback"],
+			action: { kind: "report-problem" },
+		});
+	}
 	if (ctx.cloudReady) {
 		items.push({
 			id: "global-open-shared-link",

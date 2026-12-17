@@ -92,6 +92,7 @@ function openReportAgent() {
  */
 export async function startProblemReport(daemonState: DaemonStatus["state"]): Promise<string | undefined> {
 	const t = appI18n.t;
+	if (import.meta.env.VITE_AO_WEB === "1") return t("report.desktopRequired");
 	const destination = daemonState === "ready" ? "agent" : "terminal";
 	let failure: string | undefined;
 	try {

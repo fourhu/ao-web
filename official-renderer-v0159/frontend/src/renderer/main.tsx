@@ -116,9 +116,11 @@ const bootstrapSessionManagementTelemetry = () => {
 		}
 	});
 };
-bootstrapSessionManagementTelemetry();
-startDaemonFailureTelemetry();
-startUpdateTelemetry();
+if (import.meta.env.VITE_AO_WEB !== "1") {
+	bootstrapSessionManagementTelemetry();
+	startDaemonFailureTelemetry();
+	startUpdateTelemetry();
+}
 
 declare module "@tanstack/react-router" {
 	interface Register {

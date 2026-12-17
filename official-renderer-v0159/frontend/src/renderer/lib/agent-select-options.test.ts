@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
 import { buildRankedAgentOptions, defaultProjectAgents, isLaunchableAgent, preferredAgentList, preferredAgentNeedsChecks } from "./agent-select-options";
 
@@ -232,6 +232,21 @@ describe("preferredAgentNeedsChecks", () => {
 });
 
 describe("defaultProjectAgents", () => {
+	it("uses only Web-visible harnesses even when Pi has no upstream default reviewer", () => {
+		vi.stubEnv("VITE_AO_WEB", "1");
+		try {
+			expect(defaultProjectAgents([agent("codex"), agent("pi")])).toEqual({
+				workerAgent: "pi",
+				orchestratorAgent: "pi",
+				reviewerAgent: "pi",
+			});
+			const fallback = defaultProjectAgents([]);
+			for (const harness of Object.values(fallback)) expect(["pi", "opencode"]).toContain(harness);
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+
 	it("starts every role on the most preferred agent", () => {
 		expect(defaultProjectAgents([agent("claude-code", "not_installed"), agent("codex")])).toEqual({
 			workerAgent: "codex",

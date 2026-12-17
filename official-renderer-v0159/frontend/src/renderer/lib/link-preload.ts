@@ -157,6 +157,7 @@ const DRAFT_URL = /\bhttps?:\/\/[^\s<>"'`)\]]+/gi;
  * above. An http link's root is asked for over HTTPS, never in the clear.
  */
 function faviconOrigin(href: string): string | undefined {
+	if (import.meta.env.VITE_AO_WEB === "1") return undefined;
 	let url: URL;
 	try {
 		url = new URL(href);

@@ -297,7 +297,7 @@ function OnboardingFlow({ runKind, onFinish }: { runKind: OnboardingRunKind; onF
 	const ghReady = toolsGate.requirements.find((requirement) => requirement.id === "gh")?.satisfied === true && ghAuth.data?.satisfied === true;
 	const agentReady = agentReadiness.data?.agents.some((agent) => agent.effectiveReadiness === "ready") ?? false;
 	const skips = (candidate: Step) =>
-		candidate === "signin" ? cloud.status === "authenticated"
+		candidate === "signin" ? import.meta.env.VITE_AO_WEB === "1" || cloud.status === "authenticated"
 		: candidate === "tools" ? ghReady && agentReady
 		: false;
 	// Past the last page with something to do, setup is over: the app takes

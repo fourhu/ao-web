@@ -15,10 +15,14 @@ Container image notes: [`deploy/openshell/README.md`](deploy/openshell/README.md
 ## Requirements
 
 - Go 1.26 (see `docs/GO-VERSION.md`; language floor is 1.22 `http.FileServerFS`)
-- A running AO daemon (default `http://127.0.0.1:3001`)
+- The AO daemon executable on `PATH` (default daemon endpoint `http://127.0.0.1:3001`)
 - Node 22+ to rebuild the official renderer
 
 ## Run
+
+Start the daemon in one terminal with `bash scripts/run-daemon.sh`. The script disables usage analytics, error reporting and the AO Cloud control plane for that daemon. The container uses the same launcher. If you manage the daemon separately, apply the script's environment variables to its service and restart it.
+
+In another terminal, start ao-web.
 
 ```bash
 read -rs -p "Web login token: " AO_WEB_LOGIN_TOKEN; echo
@@ -26,7 +30,9 @@ export AO_WEB_LOGIN_TOKEN
 go run ./cmd/ao-web
 ```
 
-Open http://127.0.0.1:8080 and type the same token.
+Open http://127.0.0.1:8080 and type the same token. The local folder picker browses the daemon's filesystem. Container deployments can select paths that are mounted in the container.
+
+The Web interface disables AO Cloud, usage analytics, error reporting, diagnostic uploads and automatic external web page previews. Agent chat uses the model provider you configure.
 
 `.env.example` lists the variables. The process does not load `.env` itself; export them in the shell.
 

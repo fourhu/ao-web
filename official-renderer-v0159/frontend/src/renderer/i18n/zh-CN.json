@@ -4071,6 +4071,8 @@
 	"remote.noSessionId": "远程主机未返回会话 ID",
 	"remote.directoryPicker.title": "在 {{host}} 上选择文件夹",
 	"remote.directoryPicker.description": "浏览所选远程主机上的文件夹。",
+	"remote.directoryPicker.localTitle": "选择本地文件夹",
+	"remote.directoryPicker.localDescription": "浏览运行 AO 的机器上的文件夹。",
 	"remote.directoryPicker.close": "关闭文件夹选择器",
 	"remote.directoryPicker.path": "主机上的文件夹路径",
 	"remote.directoryPicker.go": "前往",

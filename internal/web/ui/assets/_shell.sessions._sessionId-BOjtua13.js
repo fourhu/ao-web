@@ -1,1 +1,0 @@
-import{H as e}from"./index-BINnlvSb.js";var t=e;export{t as errorComponent};

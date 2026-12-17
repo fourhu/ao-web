@@ -237,8 +237,8 @@ export const aoBridge: AoBridge =
 		},
 		telemetry: {
 			getBootstrap: async () => null,
-			getAnalyticsOptOut: async () => false,
-			setAnalyticsOptOut: async (optedOut: boolean) => optedOut,
+			getAnalyticsOptOut: async () => import.meta.env.VITE_AO_WEB === "1",
+			setAnalyticsOptOut: async (optedOut: boolean) => import.meta.env.VITE_AO_WEB === "1" || optedOut,
 			onAnalyticsOptOut: () => () => undefined,
 			setCloudUser: async () => false,
 			getGithubLogin: async () => null,
