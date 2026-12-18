@@ -1,0 +1,1 @@
+import{B as e}from"./index-B1VSGHIx.js";var t=e;export{t as errorComponent};

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -51,6 +52,14 @@ func LoadConfigFromEnv() (Config, error) {
 		u, err := url.Parse(raw)
 		if err != nil {
 			return Config{}, fmt.Errorf("parse AO_WEB_PUBLIC_URL: %w", err)
+		}
+		u.Scheme = strings.ToLower(u.Scheme)
+		if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || portFromAuthority(u.Host) == "invalid" {
+			return Config{}, fmt.Errorf("AO_WEB_PUBLIC_URL must be an exact http(s) origin")
+		}
+		port := effectivePort(u.Scheme, u.Port())
+		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+			return Config{}, fmt.Errorf("AO_WEB_PUBLIC_URL has invalid port")
 		}
 		publicURL = u
 	}

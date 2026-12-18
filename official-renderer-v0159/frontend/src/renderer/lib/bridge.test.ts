@@ -4,6 +4,7 @@ const { remove, get, base } = vi.hoisted(() => ({ remove: vi.fn(), get: vi.fn(),
 vi.mock("./api-client", () => ({ apiClient: { DELETE: remove, GET: get }, getApiBaseUrl: () => base.value }));
 let desktop: PropertyDescriptor | undefined;
 beforeEach(() => {
+	window.localStorage.clear();
 	desktop = Object.getOwnPropertyDescriptor(window, "ao");
 	Object.defineProperty(window, "ao", { configurable: true, value: undefined });
 	vi.resetAllMocks(); vi.resetModules(); base.value = "http://127.0.0.1:3001";
@@ -80,4 +81,24 @@ it("fails closed when Electron preload is missing outside explicit browser previ
 it("explains the desktop requirement when looking up an issue in the browser", async () => {
 	const { aoBridge } = await import("./bridge");
 	await expect(aoBridge.app.findArtifactIssues("acme/web", "12")).rejects.toThrow("Open the desktop app");
+});
+
+it("persists and merges browser UI settings and keybindings without storing secrets", async () => {
+	const { aoBridge } = await import("./bridge");
+	await aoBridge.uiSettings.set({ locale: "zh-CN" });
+	await aoBridge.uiSettings.set({ soundNotificationsEnabled: false });
+	expect(await aoBridge.uiSettings.get()).toMatchObject({ locale: "zh-CN", soundNotificationsEnabled: false });
+	const shortcut = { key: "k", ctrl: true, meta: false, shift: false, alt: false };
+	await aoBridge.keybindings.set({ "command-palette": [shortcut] });
+	expect(await aoBridge.keybindings.get()).toEqual({ "command-palette": [shortcut] });
+	const saved = `${window.localStorage.getItem("ao.web.ui-settings.v1")} ${window.localStorage.getItem("ao.web.keybindings.v1")}`;
+	expect(saved).not.toMatch(/token|secret|authorization/i);
+});
+
+it("falls back safely when browser UI preference storage is malformed", async () => {
+	window.localStorage.setItem("ao.web.ui-settings.v1", "{");
+	window.localStorage.setItem("ao.web.keybindings.v1", "{");
+	const { aoBridge } = await import("./bridge");
+	expect(await aoBridge.uiSettings.get()).toMatchObject({ locale: "en", soundNotificationsEnabled: true });
+	expect(await aoBridge.keybindings.get()).toEqual({});
 });

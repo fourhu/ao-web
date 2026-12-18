@@ -96,7 +96,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleLogin(w, r)
 		return
 	case r.URL.Path == "/auth/logout" && r.Method == http.MethodPost:
-		if !s.trustedOrigin(r.Header.Get("Origin")) {
+		if !s.trustedOriginForRequest(r, r.Header.Get("Origin")) {
 			http.Error(w, "origin not allowed", http.StatusForbidden)
 			return
 		}
@@ -118,7 +118,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		if !s.trustedOrigin(r.Header.Get("Origin")) {
+		if !s.trustedOriginForRequest(r, r.Header.Get("Origin")) {
 			http.Error(w, "origin not allowed", http.StatusForbidden)
 			return
 		}
@@ -136,9 +136,26 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if isUnsafeMethod(r.Method) && !s.trustedOrigin(r.Header.Get("Origin")) {
+	if isUnsafeMethod(r.Method) && !s.trustedOriginForRequest(r, r.Header.Get("Origin")) {
 		http.Error(w, "origin not allowed", http.StatusForbidden)
 		return
+	}
+	if r.Method == http.MethodPatch && isLocalSettingsPath(r.URL.Path) {
+		body, err := io.ReadAll(io.LimitReader(r.Body, (64<<10)+1))
+		_ = r.Body.Close()
+		if err != nil {
+			http.Error(w, "read body failed", http.StatusBadRequest)
+			return
+		}
+		if len(body) > 64<<10 {
+			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		if !validLocalSettingsPatch(r.URL.Path, body) {
+			http.Error(w, "settings field not allowed", http.StatusForbidden)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
 	}
 
 	// Forward only whitelisted paths as-is.
@@ -154,10 +171,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if isAgentPolicyPath(r.Method, r.URL.Path) {
-		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		const maxAgentPolicyBody = 8 << 20
+		body, err := io.ReadAll(io.LimitReader(r.Body, maxAgentPolicyBody+1))
 		_ = r.Body.Close()
 		if err != nil {
 			http.Error(w, "read body failed", http.StatusBadRequest)
+			return
+		}
+		if len(body) > maxAgentPolicyBody {
+			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		if !json.Valid(body) {
+			http.Error(w, "invalid json", http.StatusBadRequest)
 			return
 		}
 		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/agents/readiness/ensure" {
@@ -227,6 +253,9 @@ func (s *Server) allowedPathAndMethod(method, p string) bool {
 		case "/api/v1/notifications":
 			return true
 		}
+		if isShellTerminalPath(p, method) || isReviewPath(p, method) {
+			return true
+		}
 		if isExactProjectItemPath(p) || isProjectReadPath(p) {
 			return true
 		}
@@ -240,11 +269,32 @@ func (s *Server) allowedPathAndMethod(method, p string) bool {
 	}
 
 	switch p {
-	case "/api/v1/projects", "/api/v1/projects/initialize", "/api/v1/imports/validate",
+	case "/api/v1/projects", "/api/v1/projects/initialize", "/api/v1/imports/validate", "/api/v1/imports/prepare-git",
 		"/api/v1/projects/clone/check", "/api/v1/projects/clone/prepare",
 		"/api/v1/projects/clone/prepare/stream", "/api/v1/projects/clone/cleanup",
 		"/api/v1/sessions":
 		return method == http.MethodPost
+	}
+	if isLocalSettingsPath(p) {
+		return method == http.MethodPatch
+	}
+	if p == "/api/v1/sessions" { // session attachment staging/upload
+		return false
+	}
+	if isSessionAttachmentPath(p) {
+		return method == http.MethodPost
+	}
+	if p == "/api/v1/notifications/read-all" {
+		return method == http.MethodPost
+	}
+	if p == "/api/v1/notifications" {
+		return method == http.MethodDelete
+	}
+	if isNotificationItemPath(p) {
+		return method == http.MethodPatch || method == http.MethodDelete
+	}
+	if isShellTerminalPath(p, method) || isReviewPath(p, method) {
+		return true
 	}
 	if isExactProjectItemPath(p) {
 		return method == http.MethodPut || method == http.MethodDelete
@@ -272,6 +322,9 @@ func (s *Server) allowedPathAndMethod(method, p string) bool {
 	}
 
 	if tail, ok := sessionPathTail(p); ok {
+		if allowedSideChat(method, tail) {
+			return true
+		}
 		switch method {
 		case http.MethodPost:
 			return allowedSessionPostTail(tail)
@@ -284,6 +337,108 @@ func (s *Server) allowedPathAndMethod(method, p string) bool {
 		}
 	}
 	return false
+}
+
+func allowedSideChat(method string, tail []string) bool {
+	if len(tail) < 2 || tail[0] != "conversation" || tail[1] != "side-chats" {
+		return false
+	}
+	rest := tail[2:]
+	if len(rest) == 0 {
+		return method == http.MethodGet || method == http.MethodPost
+	}
+	if rest[0] == "" {
+		return false
+	}
+	if len(rest) == 1 {
+		return method == http.MethodGet || method == http.MethodDelete
+	}
+	if len(rest) == 2 {
+		switch rest[1] {
+		case "events":
+			return method == http.MethodGet
+		case "draft":
+			return method == http.MethodGet || method == http.MethodPut
+		case "messages", "interrupt", "compact", "recover":
+			return method == http.MethodPost
+		case "settings", "label":
+			return method == http.MethodPatch
+		}
+	}
+	if len(rest) == 3 && rest[1] == "draft" {
+		return method == http.MethodPut
+	}
+	if len(rest) == 3 && (rest[1] == "approvals" || rest[1] == "inputs") && rest[2] != "" {
+		return false
+	}
+	if len(rest) == 4 && (rest[1] == "approvals" || rest[1] == "inputs") && rest[2] != "" && rest[3] == "resolve" {
+		return method == http.MethodPost
+	}
+	if len(rest) == 4 && rest[1] == "turns" && rest[2] != "" && (rest[3] == "cancel" || rest[3] == "retry") {
+		return method == http.MethodPost
+	}
+	return false
+}
+
+func isShellTerminalPath(p, method string) bool {
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	if len(parts) == 3 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "shell-terminals" {
+		return method == http.MethodGet || method == http.MethodPost
+	}
+	if len(parts) == 4 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "shell-terminals" && parts[3] != "" {
+		return method == http.MethodGet || method == http.MethodPatch || method == http.MethodDelete
+	}
+	return len(parts) == 5 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "shell-terminals" && parts[3] != "" && parts[4] == "reopen" && method == http.MethodPost
+}
+
+func isSessionAttachmentPath(p string) bool {
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	return len(parts) == 5 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "sessions" && parts[3] != "" && parts[4] == "attachments"
+}
+
+func isReviewPath(p, method string) bool {
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	if len(parts) == 5 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "sessions" && parts[3] != "" && parts[4] == "reviews" {
+		return method == http.MethodGet || method == http.MethodPost
+	}
+	return len(parts) == 6 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "sessions" && parts[3] != "" && parts[4] == "reviews" && (parts[5] == "trigger" || parts[5] == "cancel") && method == http.MethodPost
+}
+
+func isNotificationItemPath(p string) bool {
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	return len(parts) == 4 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "notifications" && parts[3] != "read-all" && parts[3] != ""
+}
+
+func isHarnessDefaultSettingPath(p string) bool {
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	return len(parts) == 5 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "settings" && parts[3] == "harness-defaults" && IsAllowedWebAgent(parts[4])
+}
+
+func isLocalSettingsPath(p string) bool {
+	return p == "/api/v1/settings/session-interface" || p == "/api/v1/settings/session-retention" || isHarnessDefaultSettingPath(p)
+}
+
+func validLocalSettingsPatch(path string, body []byte) bool {
+	var fields map[string]json.RawMessage
+	if !json.Valid(body) || json.Unmarshal(body, &fields) != nil || fields == nil {
+		return false
+	}
+	var allowed string
+	switch {
+	case path == "/api/v1/settings/session-interface":
+		allowed = "defaultSessionMode"
+	case path == "/api/v1/settings/session-retention":
+		allowed = "days"
+	case isHarnessDefaultSettingPath(path):
+		allowed = "disabledModels"
+	default:
+		return false
+	}
+	if len(fields) != 1 {
+		return false
+	}
+	_, ok := fields[allowed]
+	return ok
 }
 
 func isProjectPermissionsPath(p string) bool {
@@ -450,7 +605,7 @@ type loginRequest struct {
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	formRequest := strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/x-www-form-urlencoded")
 	origin := strings.TrimSpace(r.Header.Get("Origin"))
-	if !s.trustedOrigin(origin) && !(formRequest && (origin == "" || origin == "null") && isLoopbackHost(r.Host)) {
+	if !s.trustedOriginForRequest(r, origin) {
 		http.Error(w, "origin not allowed", http.StatusForbidden)
 		return
 	}
@@ -570,14 +725,49 @@ func headerContainsToken(value, want string) bool {
 }
 
 func (s *Server) trustedHost(hostHeader string) bool {
-	host := strings.TrimSpace(strings.Split(hostHeader, ",")[0])
-	if host == "" {
+	host := strings.TrimSpace(hostHeader)
+	if host == "" || strings.Contains(host, ",") || strings.ContainsAny(host, " \t\r\n@") {
 		return false
 	}
-	if s.publicHost != "" && equalHost(host, s.publicHost) {
+	if port := portFromAuthority(host); port == "invalid" {
+		return false
+	}
+	if s.publicHost != "" && equalAuthority(host, s.publicHost, s.cfg.PublicURL.Scheme) {
 		return true
 	}
 	return isLoopbackHost(host)
+}
+
+func portFromAuthority(host string) string {
+	if strings.HasPrefix(host, "[") {
+		_, port, err := net.SplitHostPort(host)
+		if err == nil {
+			if validPort(port) {
+				return port
+			}
+			return "invalid"
+		}
+		if strings.HasSuffix(host, "]") && net.ParseIP(strings.Trim(host, "[]")) != nil {
+			return ""
+		}
+		return "invalid"
+	}
+	if strings.Count(host, ":") > 1 {
+		return "invalid"
+	}
+	if strings.Contains(host, ":") {
+		_, port, err := net.SplitHostPort(host)
+		if err != nil || !validPort(port) {
+			return "invalid"
+		}
+		return port
+	}
+	return ""
+}
+
+func validPort(raw string) bool {
+	port, err := strconv.Atoi(raw)
+	return err == nil && port > 0 && port <= 65535
 }
 
 func (s *Server) trustedOrigin(origin string) bool {
@@ -595,19 +785,53 @@ func (s *Server) trustedOrigin(origin string) bool {
 	return isLoopbackHost(u.Host)
 }
 
-func equalHost(a, b string) bool {
-	return strings.EqualFold(stripDefaultPort(a), stripDefaultPort(b))
+func (s *Server) trustedOriginForRequest(r *http.Request, origin string) bool {
+	origin = strings.TrimSpace(origin)
+	if origin == "" || origin == "null" || strings.Contains(origin, ",") {
+		return false
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.User != nil || u.Opaque != "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Host == "" || portFromAuthority(u.Host) == "invalid" {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return false
+	}
+	port, err := strconv.Atoi(effectivePort(scheme, u.Port()))
+	if err != nil || port < 1 || port > 65535 {
+		return false
+	}
+	if s.publicOrigin != "" && origin == s.publicOrigin && equalAuthority(r.Host, s.publicHost, scheme) && equalAuthority(u.Host, r.Host, scheme) {
+		return true
+	}
+	requestScheme := "http"
+	if r.TLS != nil {
+		requestScheme = "https"
+	}
+	return scheme == requestScheme && equalAuthority(u.Host, r.Host, scheme) && isLoopbackHost(r.Host)
 }
 
-func stripDefaultPort(host string) string {
-	h, p, err := net.SplitHostPort(host)
-	if err != nil {
-		return strings.TrimSpace(host)
+func effectivePort(scheme, port string) string {
+	if port != "" {
+		return port
 	}
-	if p == "80" || p == "443" {
-		return h
+	if scheme == "https" {
+		return "443"
 	}
-	return host
+	return "80"
+}
+
+func equalAuthority(a, b, scheme string) bool {
+	ah, ap, errA := net.SplitHostPort(a)
+	if errA != nil {
+		ah, ap = a, ""
+	}
+	bh, bp, errB := net.SplitHostPort(b)
+	if errB != nil {
+		bh, bp = b, ""
+	}
+	return strings.EqualFold(strings.Trim(ah, "[]"), strings.Trim(bh, "[]")) && effectivePort(scheme, ap) == effectivePort(scheme, bp)
 }
 
 func isLoopbackHost(host string) bool {

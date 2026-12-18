@@ -231,6 +231,16 @@ describe("observeLinkForPreload", () => {
 });
 
 describe("AppLink preloading", () => {
+	it("does not fetch GitHub PR metadata automatically in Web mode", async () => {
+		vi.useFakeTimers();
+		vi.stubEnv("VITE_AO_WEB", "1");
+		const url = pullRequest(29);
+		const { element } = visibleLink(url);
+		reportIntersection(element, true);
+		await vi.advanceTimersByTimeAsync(500);
+		expect(getMock).not.toHaveBeenCalled();
+		vi.unstubAllEnvs();
+	});
 	it("opens a preloaded pull request card with its content and no second request", async () => {
 		const url = pullRequest(30);
 		getMock.mockResolvedValue(previewResponse(url));

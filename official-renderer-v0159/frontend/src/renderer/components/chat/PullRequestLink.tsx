@@ -154,9 +154,11 @@ function PullRequestCard({ url, preview, onBrowserOpen }: { url: string; preview
  * shows the page's own preview, as any other web link does.
  */
 export function PullRequestHoverCard({ url, onBrowserOpen }: { url: string; onBrowserOpen?: (url: string) => void }) {
-	const query = usePullRequestPreview(url, true);
+	const webMode = import.meta.env.VITE_AO_WEB === "1";
+	const query = usePullRequestPreview(url, !webMode);
 	const unreadable = !query.data && query.isError;
-	const pageQuery = useLinkPreview(url, unreadable);
+	const pageQuery = useLinkPreview(url, unreadable && !webMode);
+	if (webMode) return <HoverCardContent collisionPadding={8} className="w-80"><p className="px-3 py-2.5 text-sm text-muted-foreground">{url}</p></HoverCardContent>;
 	if (unreadable) return <LinkPreviewHoverCard url={url} query={pageQuery} onBrowserOpen={onBrowserOpen} />;
 	return (
 		<HoverCardContent collisionPadding={8} className="w-80">

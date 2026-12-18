@@ -82,7 +82,9 @@ async function preloadArtifact(href: string, target: ArtifactLinkTarget) {
 }
 
 function preloadTask(href: string): (() => Promise<void>) | undefined {
-	if (isPullRequestLink(href)) return () => preloadPullRequest(href);
+	// Web mode must never contact GitHub just because an agent-authored PR link
+	// entered the viewport. The explicit PR card action can still fetch on use.
+	if (isPullRequestLink(href)) return import.meta.env.VITE_AO_WEB === "1" ? undefined : () => preloadPullRequest(href);
 	const artifact = parseArtifactLink(href);
 	return artifact ? () => preloadArtifact(href, artifact) : undefined;
 }

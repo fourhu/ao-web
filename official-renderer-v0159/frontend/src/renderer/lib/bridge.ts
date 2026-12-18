@@ -2,8 +2,21 @@ import type { AoBridge } from "../../preload";
 import { coerceUiSettings, DEFAULT_UI_SETTINGS } from "../../shared/ui-locale";
 import { createWebSideCloseBridge } from "./web-side-close";
 import { SIDE_CLOSE_PROTOCOL_VERSION } from "../../shared/side-close";
+import type { KeybindingOverrides } from "../../shared/shortcuts";
 import { readWebDaemonStatus } from "./web-daemon-status";
 export type { FeatureBuild } from "../../main/feature-builds";
+
+const WEB_UI_SETTINGS_KEY = "ao.web.ui-settings.v1";
+const WEB_KEYBINDINGS_KEY = "ao.web.keybindings.v1";
+function readWebStorage<T>(key: string, fallback: T): T {
+	try {
+		const raw = window.localStorage.getItem(key);
+		return raw ? JSON.parse(raw) as T : fallback;
+	} catch { return fallback; }
+}
+function writeWebStorage(key: string, value: unknown): void {
+	try { window.localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage can be disabled */ }
+}
 
 
 async function desktopIssueArtifactRequired(): Promise<never> {
@@ -445,12 +458,20 @@ export const aoBridge: AoBridge =
 			setMacDifferentialUpdates: async () => undefined,
 		},
 		uiSettings: {
-			get: async () => ({ ...DEFAULT_UI_SETTINGS }),
-			set: async (settings) => coerceUiSettings({ ...DEFAULT_UI_SETTINGS, ...settings }),
+			get: async () => coerceUiSettings({ ...DEFAULT_UI_SETTINGS, ...readWebStorage<Partial<typeof DEFAULT_UI_SETTINGS>>(WEB_UI_SETTINGS_KEY, {}) }),
+			set: async (settings) => {
+				const merged = coerceUiSettings({ ...DEFAULT_UI_SETTINGS, ...readWebStorage<Partial<typeof DEFAULT_UI_SETTINGS>>(WEB_UI_SETTINGS_KEY, {}), ...settings });
+				writeWebStorage(WEB_UI_SETTINGS_KEY, merged);
+				return merged;
+			},
 		},
 		keybindings: {
-			get: async () => ({}),
-			set: async (overrides) => overrides,
+			get: async () => readWebStorage<KeybindingOverrides>(WEB_KEYBINDINGS_KEY, {}),
+			set: async (overrides) => {
+				const merged = { ...readWebStorage<KeybindingOverrides>(WEB_KEYBINDINGS_KEY, {}), ...overrides };
+				writeWebStorage(WEB_KEYBINDINGS_KEY, merged);
+				return merged;
+			},
 			setRecording: async () => undefined,
 		},
 		updates: {

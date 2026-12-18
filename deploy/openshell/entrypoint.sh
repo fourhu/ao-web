@@ -180,6 +180,11 @@ main() {
   export AO_PORT AO_DATA_DIR AO_WEB_LISTEN AO_WEB_AO_URL
   mkdir -p "$AO_DATA_DIR" "$(dirname "$PI_MCP_PATH")" "$(dirname "$OPENCODE_CONFIG_PATH")"
 
+  python3 /usr/local/bin/ao-web-refuse-mobile-pairings "$AO_DATA_DIR" || {
+    log "registered or unreadable mobile pairing state found; use a separate AO_DATA_DIR or unpair devices through the supported mobile UI"
+    exit 1
+  }
+
   if [[ -z "${AO_WEB_LOGIN_TOKEN:-}" ]]; then
     log "AO_WEB_LOGIN_TOKEN is required. Not generating or printing a token."
     exit 1

@@ -45,6 +45,13 @@ die() {
   exit 1
 }
 
+refuse_mobile_pairings() {
+  local root data_dir
+  root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+  data_dir="${AO_DATA_DIR:-$HOME/.ao/data}"
+  python3 "${AO_WEB_MOBILE_PAIRING_CHECKER:-$root/scripts/refuse-mobile-pairings.py}" "$data_dir" || die "ao-web will not start with registered mobile devices in this data directory. Unpair them in the supported mobile UI or use a separate AO_DATA_DIR."
+}
+
 configure_default_agent() {
   local agent="${1:-${AO_WEB_DEFAULT_AGENT:-${AO_AGENT:-pi}}}"
   case "$agent" in
@@ -193,6 +200,7 @@ run_foreground() {
     *) die "Invalid AO_WEB_CODEX_APPROVAL_MODE: $AO_WEB_CODEX_APPROVAL_MODE." ;;
   esac
   export AO_PORT="$ao_port"
+  export AO_DATA_DIR="${AO_DATA_DIR:-$HOME/.ao/data}"
   export AO_WEB_AO_URL="http://127.0.0.1:$AO_PORT"
   export AO_WEB_LISTEN="${AO_WEB_LISTEN:-127.0.0.1:8080}"
   if [[ -n "$web_port" ]]; then
@@ -205,6 +213,8 @@ run_foreground() {
   fi
   [[ -n "${AO_WEB_LOGIN_TOKEN:-}" ]] || die "AO_WEB_LOGIN_TOKEN is required."
   export AO_WEB_LOGIN_TOKEN
+
+  refuse_mobile_pairings
 
   status=$(ao_status) || die "Could not check AO daemon status."
   [[ "$status" =~ $stopped_re ]] || die "AO is already running for this data directory. Stop it with ao stop before starting this script."
@@ -287,10 +297,12 @@ if [[ "${1:-}" == serve ]]; then
   fi
   configure_default_agent "$default_agent"
   configure_pi_auto_trust
+  refuse_mobile_pairings
   exec ao "${serve_args[@]}"
 fi
 
 configure_default_agent
 configure_pi_auto_trust
+refuse_mobile_pairings
 unset AO_WEB_LOGIN_TOKEN AO_WEB_SESSION_SECRET
 exec ao daemon "$@"

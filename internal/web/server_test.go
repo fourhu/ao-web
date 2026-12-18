@@ -3,6 +3,7 @@ package web
 import (
 	"bufio"
 	"bytes"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -137,6 +138,7 @@ func TestFormLoginRedirectsAndSetsCookie(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/auth/login", strings.NewReader("token=test-token"))
 	req.Host = "127.0.0.1:8080"
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", "http://127.0.0.1:8080")
 	rr := httptest.NewRecorder()
 	srv.ServeHTTP(rr, req)
 
@@ -531,6 +533,134 @@ func TestCSRFOriginCheckOnPost(t *testing.T) {
 	}
 }
 
+func TestTrustedOriginMustMatchRequestAuthorityAndScheme(t *testing.T) {
+	s := &Server{}
+	for _, tc := range []struct {
+		name, host, scheme, origin string
+		want                       bool
+	}{
+		{"matching loopback port", "127.0.0.1:8080", "http", "http://127.0.0.1:8080", true},
+		{"default port", "localhost", "http", "http://localhost:80", true},
+		{"cross port", "127.0.0.1:8080", "http", "http://127.0.0.1:8081", false},
+		{"cross loopback name", "127.0.0.1:8080", "http", "http://localhost:8080", false},
+		{"cross scheme", "localhost:8080", "http", "https://localhost:8080", false},
+		{"invalid scheme", "localhost:8080", "http", "javascript://localhost:8080", false},
+		{"userinfo", "localhost:8080", "http", "http://localhost@evil:8080", false},
+		{"malformed port", "localhost:8080", "http", "http://localhost:99999", false},
+		{"empty port", "localhost:8080", "http", "http://localhost:", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodPost, "/", nil)
+			r.Host = tc.host
+			if tc.scheme == "https" {
+				r.TLS = &tls.ConnectionState{}
+			}
+			if got := s.trustedOriginForRequest(r, tc.origin); got != tc.want {
+				t.Fatalf("trustedOriginForRequest(%q, %q) = %v, want %v", tc.host, tc.origin, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestConfiguredPublicOriginRequiresConfiguredAuthority(t *testing.T) {
+	publicURL := mustURL(t, "https://web.example.test:8443")
+	s := &Server{cfg: Config{PublicURL: publicURL}, publicHost: publicURL.Host, publicOrigin: "https://" + publicURL.Host}
+	for _, tc := range []struct {
+		host, origin string
+		want         bool
+	}{
+		{"web.example.test:8443", "https://web.example.test:8443", true},
+		{"web.example.test:9443", "https://web.example.test:8443", false},
+		{"web.example.test:8443", "https://web.example.test:9443", false},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/", nil)
+		r.Host = tc.host
+		if got := s.trustedOriginForRequest(r, tc.origin); got != tc.want {
+			t.Errorf("host=%s origin=%s got=%v want=%v", tc.host, tc.origin, got, tc.want)
+		}
+	}
+}
+
+func TestLocalRouteAllowlistExactMethods(t *testing.T) {
+	s := &Server{}
+	cases := []struct {
+		method, path string
+		want         bool
+	}{
+		{http.MethodGet, "/api/v1/shell-terminals", true},
+		{http.MethodPost, "/api/v1/shell-terminals", true},
+		{http.MethodPost, "/api/v1/shell-terminals/x/reopen", true},
+		{http.MethodPost, "/api/v1/shell-terminals/x/anything", false},
+		{http.MethodPost, "/api/v1/sessions/s/attachments", true},
+		{http.MethodPost, "/api/v1/imports/prepare-git", true},
+		{http.MethodGet, "/api/v1/imports/prepare-git", false},
+		{http.MethodGet, "/api/v1/sessions/s/attachments", false},
+		{http.MethodGet, "/api/v1/sessions/s/reviews", true},
+		{http.MethodPost, "/api/v1/sessions/s/reviews/trigger", true},
+		{http.MethodPost, "/api/v1/sessions/s/reviews/cancel", true},
+		{http.MethodPost, "/api/v1/sessions/s/reviews/submit", false},
+		{http.MethodPost, "/api/v1/sessions/s/conversation/side-chats", true},
+		{http.MethodPost, "/api/v1/sessions/s/conversation/side-chats/x/messages", true},
+		{http.MethodDelete, "/api/v1/sessions/s/conversation/side-chats/x", true},
+		{http.MethodPost, "/api/v1/notifications/read-all", true},
+		{http.MethodDelete, "/api/v1/notifications", true},
+		{http.MethodPost, "/api/v1/notifications/cloud", false},
+		{http.MethodPatch, "/api/v1/settings/session-interface", true},
+		{http.MethodPatch, "/api/v1/settings/harness-defaults/codex", true},
+		{http.MethodPatch, "/api/v1/settings/version-refresh", false},
+		{http.MethodPatch, "/api/v1/settings/cloud", false},
+		{http.MethodPost, "/api/v1/mobile/push", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			if got := s.allowedPathAndMethod(tc.method, tc.path); got != tc.want {
+				t.Fatalf("allowedPathAndMethod = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestLocalSettingsPatchFieldsAreNarrow(t *testing.T) {
+	for _, tc := range []struct {
+		path, body string
+		want       bool
+	}{
+		{"/api/v1/settings/session-interface", `{"defaultSessionMode":"chat"}`, true},
+		{"/api/v1/settings/session-interface", `{"defaultSessionMode":"chat","cloudEnabled":true}`, false},
+		{"/api/v1/settings/session-retention", `{"days":30}`, true},
+		{"/api/v1/settings/session-retention", `{"days":30,"telemetry":true}`, false},
+		{"/api/v1/settings/harness-defaults/codex", `{"disabledModels":[]}`, true},
+		{"/api/v1/settings/harness-defaults/cursor", `{"disabledModels":[]}`, false},
+		{"/api/v1/settings/session-interface", `{bad`, false},
+	} {
+		if got := validLocalSettingsPatch(tc.path, []byte(tc.body)); got != tc.want {
+			t.Errorf("validLocalSettingsPatch(%s,%s)=%v want %v", tc.path, tc.body, got, tc.want)
+		}
+	}
+}
+
+func TestAgentPolicyBodyLimitAndJSONValidation(t *testing.T) {
+	var calls int
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) { calls++; w.WriteHeader(http.StatusAccepted) })
+	cookie := login(t, srv)
+	validLarge := `{"agent":"pi","brief":"` + strings.Repeat("x", 1_100_000) + `"}`
+	if rr := doAuthedJSON(t, srv, cookie, http.MethodPost, "/api/v1/orchestrators/delegate", validLarge); rr.Code != http.StatusAccepted {
+		t.Fatalf("1.1 MB valid body: expected 202, got %d: %s", rr.Code, rr.Body.String())
+	}
+	invalid := doAuthedJSON(t, srv, cookie, http.MethodPost, "/api/v1/orchestrators/delegate", `{"agent":"pi"`)
+	if invalid.Code != http.StatusBadRequest {
+		t.Fatalf("invalid JSON: expected 400, got %d", invalid.Code)
+	}
+	tooLarge := `{"agent":"pi","brief":"` + strings.Repeat("x", (8<<20)+1) + `"}`
+	oversized := doAuthedJSON(t, srv, cookie, http.MethodPost, "/api/v1/orchestrators/delegate", tooLarge)
+	if oversized.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized JSON: expected 413, got %d", oversized.Code)
+	}
+	if calls != 1 {
+		t.Fatalf("only valid allowed body should reach daemon, got %d calls", calls)
+	}
+}
+
 func TestSendPostProxySuccess(t *testing.T) {
 	var body string
 	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
@@ -852,7 +982,7 @@ func TestMuxWebSocketUpgradeProxySuccess(t *testing.T) {
 		t.Fatalf("dial frontend: %v", err)
 	}
 	defer conn.Close()
-	_, _ = fmt.Fprintf(conn, "GET /mux HTTP/1.1\r\nHost: %s\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nOrigin: http://127.0.0.1:8080\r\nCookie: %s=%s\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n", frontURL.Host, cookie.Name, cookie.Value)
+	_, _ = fmt.Fprintf(conn, "GET /mux HTTP/1.1\r\nHost: %s\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nOrigin: http://%s\r\nCookie: %s=%s\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n", frontURL.Host, frontURL.Host, cookie.Name, cookie.Value)
 	response, err := http.ReadResponse(bufio.NewReader(conn), nil)
 	if err != nil {
 		t.Fatalf("read websocket response: %v", err)

@@ -76,7 +76,7 @@ RUN set -euo pipefail; \
 FROM ${NODE_IMAGE} AS runtime
 USER root
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates git tini bash \
+  && apt-get install -y --no-install-recommends ca-certificates git tini bash python3 \
   && rm -rf /var/lib/apt/lists/* \
   && groupadd --system --gid 10001 ao \
   && useradd --system --uid 10001 --gid ao --home-dir /home/ao --create-home ao
@@ -89,12 +89,15 @@ COPY --from=tools /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=tools /opt/ao-web/tools /opt/ao-web/tools
 COPY deploy/openshell/entrypoint.sh /usr/local/bin/ao-web-entrypoint
 COPY scripts/run-daemon.sh /usr/local/bin/ao-web-daemon
+COPY scripts/refuse-mobile-pairings.py /usr/local/bin/ao-web-refuse-mobile-pairings
+ENV AO_WEB_MOBILE_PAIRING_CHECKER=/usr/local/bin/ao-web-refuse-mobile-pairings
 COPY scripts/ao-web-project-trust.ts /usr/local/bin/ao-web-project-trust.ts
 COPY deploy/openshell/provider-azure-devops.example.yaml /usr/lib/ao-web/provider-azure-devops.example.yaml
 COPY deploy/openshell/versions.lock /usr/lib/ao-web/versions.lock
 COPY deploy/openshell/licenses /usr/share/doc/ao-web/licenses
 COPY deploy/openshell/GO-TOOLCHAIN.md /usr/share/doc/ao-web/GO-TOOLCHAIN.md
 RUN chmod 0755 /usr/local/bin/ao-web /usr/local/bin/ao-web-entrypoint /usr/local/bin/ao-web-daemon \
+      /usr/local/bin/ao-web-refuse-mobile-pairings \
       /opt/ao/resources/daemon/ao /opt/ao/resources/tmux/bin/tmux \
   && ln -sf /opt/ao/resources/daemon/ao /usr/local/bin/ao \
   && ln -sf /opt/ao/resources/tmux/bin/tmux /usr/local/bin/tmux \

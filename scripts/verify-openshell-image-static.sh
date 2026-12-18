@@ -5,7 +5,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 pass() { echo "PASS: $*"; }
 
 cd "$ROOT"
-for f in Dockerfile .dockerignore deploy/openshell/entrypoint.sh deploy/openshell/versions.lock deploy/openshell/provider-azure-devops.example.yaml deploy/openshell/README.md scripts/extract-ao-linux-daemon.sh scripts/run-daemon.sh deploy/openshell/licenses/AO-LICENSE deploy/openshell/licenses/AO-WEB-LICENSE deploy/openshell/licenses/Pi-LICENSE deploy/openshell/licenses/OpenCode-LICENSE deploy/openshell/licenses/ADO-MCP-LICENSE.md deploy/openshell/licenses/NOTICE deploy/openshell/GO-TOOLCHAIN.md; do
+for f in Dockerfile .dockerignore deploy/openshell/entrypoint.sh deploy/openshell/versions.lock deploy/openshell/provider-azure-devops.example.yaml deploy/openshell/README.md scripts/extract-ao-linux-daemon.sh scripts/run-daemon.sh scripts/refuse-mobile-pairings.py deploy/openshell/licenses/AO-LICENSE deploy/openshell/licenses/AO-WEB-LICENSE deploy/openshell/licenses/Pi-LICENSE deploy/openshell/licenses/OpenCode-LICENSE deploy/openshell/licenses/ADO-MCP-LICENSE.md deploy/openshell/licenses/NOTICE deploy/openshell/GO-TOOLCHAIN.md; do
   [[ -f "$f" ]] || fail "missing $f"
 done
 pass "required files exist"
@@ -57,6 +57,10 @@ fi
 grep -q 'AO_WEB_LISTEN=0.0.0.0:8080' Dockerfile || fail "container web must listen 0.0.0.0:8080"
 grep -q 'AO_WEB_LISTEN="${AO_WEB_LISTEN:-0.0.0.0:8080}"' deploy/openshell/entrypoint.sh || fail "entrypoint default listen"
 pass "web listen 0.0.0.0:8080"
+
+grep -q 'ca-certificates git tini bash python3' Dockerfile || fail "runtime Python 3 required by pairing guard"
+grep -q 'COPY scripts/refuse-mobile-pairings.py /usr/local/bin/ao-web-refuse-mobile-pairings' Dockerfile || fail "pairing guard missing from image"
+pass "mobile guard interpreter and script"
 
 grep -q 'COPY --from=ao-extract /out/ao/tmux' Dockerfile || fail "tmux not copied into runtime"
 grep -q '/opt/ao/resources/tmux/bin' Dockerfile || fail "tmux not on PATH"
