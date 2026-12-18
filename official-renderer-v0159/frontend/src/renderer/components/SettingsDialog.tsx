@@ -159,7 +159,7 @@ function useSettingsLayer(settingsModal: SettingsModal | null) {
 	if (!remoteHostId) projectSections.push({ id: "scripts", label: t("settings.project.scripts"), icon: Wrench });
 	if (!remoteHostId) {
 		projectSections.push({ id: "environment", label: t("settings.project.environment"), icon: KeyRound });
-		projectSections.push({ id: "cues", label: t("cues.title"), icon: Play });
+		if (import.meta.env.VITE_AO_WEB !== "1") projectSections.push({ id: "cues", label: t("cues.title"), icon: Play });
 	}
 	// Sharing the whole project, as a session's Share does: only the project's
 	// own organization shares it, and only once WorkOS enables sharing for it.
@@ -264,6 +264,7 @@ function useSettingsLayer(settingsModal: SettingsModal | null) {
 	}, [settingsModal]);
 
 	useEffect(() => {
+		if (import.meta.env.VITE_AO_WEB === "1") return;
 		const globalSettingsOpen = settingsModal?.scope === "global";
 		if (!globalSettingsOpen) {
 			globalSettingsWasOpen.current = false;
@@ -343,7 +344,7 @@ function useSettingsLayer(settingsModal: SettingsModal | null) {
 					</div>
 				);
 			}
-			if (displaySettings?.scope === "project" && !remoteHostId && activeProjectSection === "cues") {
+			if (import.meta.env.VITE_AO_WEB !== "1" && displaySettings?.scope === "project" && !remoteHostId && activeProjectSection === "cues") {
 				return <CuesSettings projectId={displaySettings.projectId} cloudOrgId={cloudOrgId} onBusyChange={setCueBusy} />;
 			}
 			if (displaySettings?.scope === "project" && isCloudProjectSettings && cloudOrgId !== undefined && activeProjectSection === "repositories") {

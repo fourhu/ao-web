@@ -17,7 +17,7 @@ export function useStayAwake(enabled = true) {
 	const awake = useAwake(enabled);
 	const mobile = useQuery({
 		queryKey: mobileStatusQueryKey,
-		enabled,
+		enabled: enabled && import.meta.env.VITE_AO_WEB !== "1",
 		queryFn: async ({ signal }) => {
 			const { data, error } = await apiClient.GET("/api/v1/mobile/status", { signal });
 			if (error) throw apiErrorException(error);

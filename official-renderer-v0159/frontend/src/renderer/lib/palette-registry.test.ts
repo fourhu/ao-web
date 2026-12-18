@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { appI18n } from "../i18n";
 import { buildChoiceCommands, buildSettingsCommands, buildShortcutCommands, choiceValue, type PalettePreferences } from "./palette-registry";
 import { filterCommands } from "./command-palette";
@@ -55,6 +55,20 @@ describe("palette registry", () => {
 		expect(developer).toContain("setting:harness");
 		expect(developer).toContain("setting:remote-hosts");
 		expect(developer).toContain("setting:diagnostics");
+	});
+
+	it("does not offer cloud, phone or desktop-only settings in AO Web", () => {
+		vi.stubEnv("VITE_AO_WEB", "1");
+		try {
+			const ids = buildSettingsCommands(t, { developerMode: true, diagnostics: true, mac: true }).map((item) => item.id);
+			for (const id of ["remote-hosts", "mobile", "mobile-devices", "browser", "computer-use", "updates", "help", "analytics", "error-events"]) {
+				expect(ids).not.toContain(`setting:${id}`);
+			}
+			expect(ids).toContain("setting:harness");
+			expect(ids).toContain("setting:general");
+		} finally {
+			vi.unstubAllEnvs();
+		}
 	});
 
 	it("offers Developer Mode rows only in Developer Mode and Window translucency only on macOS", () => {

@@ -23,7 +23,7 @@ const DEFAULT_WORKOS_CLIENT_ID = "client_01KZ3VRKC374HS91XGRDPT3671";
 export function isCloudSignInConfigured(
   clientId = import.meta.env.VITE_WORKOS_CLIENT_ID ?? DEFAULT_WORKOS_CLIENT_ID,
 ): boolean {
-  return Boolean(clientId?.trim());
+  return import.meta.env.VITE_AO_WEB !== "1" && Boolean(clientId?.trim());
 }
 
 // One store for the whole renderer. Many components read the session at once

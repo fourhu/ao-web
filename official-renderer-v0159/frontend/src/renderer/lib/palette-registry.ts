@@ -11,6 +11,7 @@ import { useUiStore, type ChatSendKeyMode } from "../stores/ui-store";
 import type { ThemePreference, ThemeStyle } from "./theme";
 import { THEMES } from "./theme-palettes";
 import type { TerminalClickMode } from "./terminal-mouse";
+import { isWebSettingsSectionVisible } from "./web-settings-visibility";
 
 // What the palette can find by name beyond projects, sessions and PRs:
 // keyboard-shortcut actions and individual settings. Labels are the app's own
@@ -229,6 +230,8 @@ type SettingsVisibility = { developerMode: boolean; diagnostics: boolean; mac?: 
 
 /** Mirrors the settings catalog's and General page's visibility rules for the entries here. */
 function entryVisible(entry: SettingsEntry, { developerMode, diagnostics, mac = false }: SettingsVisibility): boolean {
+	if (!isWebSettingsSectionVisible(entry.section)) return false;
+	if (import.meta.env.VITE_AO_WEB === "1" && ["privacy", "analytics", "error-events"].includes(entry.id)) return false;
 	if (entry.section === "diagnostics" && !(developerMode && diagnostics)) return false;
 	if (entry.when === "developerMode") return developerMode;
 	if (entry.when === "mac") return mac;

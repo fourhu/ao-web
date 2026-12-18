@@ -171,11 +171,11 @@ export function SessionTopbarActions({
 							<ChevronDown className="size-icon-sm" aria-hidden="true" />
 						</Button>
 					</div> : null}
-					<span className="inline-flex" style={noDragStyle}>
+					{import.meta.env.VITE_AO_WEB !== "1" && <span className="inline-flex" style={noDragStyle}>
 						<Button type="button" size="icon-sm" variant="quiet" aria-label={t("cues.run")} data-priority="secondary" disabled tabIndex={-1}>
 							<Play className="size-icon-md" aria-hidden="true" />
 						</Button>
-					</span>
+					</span>}
 				</>
 			) : null}
 			{/* Cloud sessions have no local workspace to hand off to an editor: the
@@ -205,7 +205,7 @@ export function SessionTopbarActions({
 				/>
 			) : null}
 			{/* Cues run from the topbar into the selected session. */}
-			{session && (supportsLocalCues || (!hostId && session.cloud)) ? (
+			{import.meta.env.VITE_AO_WEB !== "1" && session && (supportsLocalCues || (!hostId && session.cloud)) ? (
 				<span className="inline-flex" style={noDragStyle}>
 					<CueRunMenu
 						projectId={session.workspaceId}

@@ -458,7 +458,7 @@ export const CommandPalette = memo(function CommandPalette() {
 	const terminalCopyOnSelect = useUiStore((s) => s.terminalCopyOnSelect);
 	const soundNotifications = useSoundNotificationsStore((s) => s.enabled);
 	// Stay Awake, as the sidebar's switch: polled only while the palette is open.
-	const stayAwake = useStayAwake(isOpen && isMac);
+	const stayAwake = useStayAwake(import.meta.env.VITE_AO_WEB !== "1" && isOpen && isMac);
 	const stayToggleRef = useRef(stayAwake.toggle);
 	stayToggleRef.current = stayAwake.toggle;
 	// The chat ↔ terminal switch the session's own view offers.
@@ -520,10 +520,12 @@ export const CommandPalette = memo(function CommandPalette() {
 			...buildSettingsCommands(t, { developerMode, diagnostics, mac: isMac, prefs }),
 			// The bell's panel and the footer's Connect mobile, which have no route.
 			{ id: "global-notifications", group: "global" as const, title: t("notify.title"), icon: <Bell aria-hidden="true" />, keywords: ["alerts", "inbox", "bell"], action: { kind: "run" as const, run: () => runAppMenuAction("toggle-notifications") } },
-			...(isMac && stayAwake.supported
+			...(import.meta.env.VITE_AO_WEB !== "1" && isMac && stayAwake.supported
 				? [{ id: "global-stay-awake", group: "global" as const, title: t("awake.title"), icon: <Coffee aria-hidden="true" />, keywords: ["awake", "sleep", "caffeinate", "lid closed", "keep awake"], searchOnly: true, toggled: stayAwake.on, keepOpen: true, action: { kind: "run" as const, run: () => stayToggleRef.current() } }]
 				: []),
-			{ id: "global-connect-mobile", group: "global" as const, title: t("settings.connectMobile"), icon: <Smartphone aria-hidden="true" />, keywords: ["phone", "pair", "ios", "android", "qr code"], searchOnly: true, action: { kind: "run" as const, run: () => useUiStore.getState().openGlobalSettings("mobile", { startPairing: true }) } },
+			...(import.meta.env.VITE_AO_WEB !== "1" ? [
+				{ id: "global-connect-mobile", group: "global" as const, title: t("settings.connectMobile"), icon: <Smartphone aria-hidden="true" />, keywords: ["phone", "pair", "ios", "android", "qr code"], searchOnly: true, action: { kind: "run" as const, run: () => useUiStore.getState().openGlobalSettings("mobile", { startPairing: true }) } },
+			] : []),
 		],
 		[workspaces, currentProjectId, currentSession, params.hostId, params.sessionId, restartingProjectIds, reviewStatesForCommands, cloudReady, developerMode, diagnostics, splitPanes, prefs, stayAwake.on, stayAwake.supported, t, i18n.resolvedLanguage],
 	);

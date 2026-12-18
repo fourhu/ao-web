@@ -46,12 +46,25 @@ if tool == "ao" and sys.argv[1:] == ["status", "--json"]:
         print(json.dumps({"state": "stopped"}))
     sys.exit(0)
 
+if tool == "ao" and os.environ.get("AO_TEST_DIRECT"):
+    (state / "direct.json").write_text(json.dumps({
+        "args": sys.argv[1:],
+        "hasWebToken": bool(os.getenv("AO_WEB_LOGIN_TOKEN")),
+        "hasWebSecret": bool(os.getenv("AO_WEB_SESSION_SECRET")),
+        "hasCloudKey": bool(os.getenv("AO_API_KEY")),
+        "updates": os.getenv("AO_HARNESS_UPDATE_CHECKS"),
+    }))
+    sys.exit(0)
+
 if tool == "ao":
     assert sys.argv[1:3] == ["serve", "--foreground"]
     if os.environ.get("AO_TEST_AO_FAIL"):
         sys.exit(17)
     record = {"state": "ready", "pid": os.getpid(), "port": int(sys.argv[4]),
               "hasWebToken": bool(os.getenv("AO_WEB_LOGIN_TOKEN")),
+              "hasWebSecret": bool(os.getenv("AO_WEB_SESSION_SECRET")),
+              "hasCloudKey": bool(os.getenv("AO_API_KEY")),
+              "updates": os.getenv("AO_HARNESS_UPDATE_CHECKS"),
               "telemetry": os.getenv("AO_TELEMETRY_REMOTE")}
 else:
     record = {"pid": os.getpid(), "listen": os.environ["AO_WEB_LISTEN"],
@@ -87,6 +100,8 @@ class ForegroundTest(unittest.TestCase):
             "PATH": str(self.state) + os.pathsep + os.environ["PATH"],
             "AO_TEST_STATE": str(self.state),
             "AO_WEB_LOGIN_TOKEN": "launcher-test",
+            "AO_WEB_SESSION_SECRET": "local-web-test-secret",
+            "AO_API_KEY": "unused-cloud-test-key",
             "AO_PORT": "3001",
             "AO_WEB_LISTEN": "127.0.0.1:8080",
             "AO_TELEMETRY_REMOTE": "posthog",
@@ -132,12 +147,26 @@ class ForegroundTest(unittest.TestCase):
         self.assertEqual(ao["port"], 3002)
         self.assertEqual(ao["telemetry"], "off")
         self.assertFalse(ao["hasWebToken"])
+        self.assertFalse(ao["hasWebSecret"])
+        self.assertFalse(ao["hasCloudKey"])
+        self.assertEqual(ao["updates"], "off")
         self.assertEqual(web["listen"], "127.0.0.1:8090")
         self.assertEqual(web["ao"], "http://127.0.0.1:3002")
         process.terminate()
         self.assertEqual(process.wait(timeout=5), 143)
         self.assertTrue((self.state / "ao.stopped").exists())
         self.assertTrue((self.state / "ao-web.stopped").exists())
+
+    def test_background_and_daemon_modes_do_not_inherit_web_or_cloud_secrets(self):
+        for args, expected in [(["serve"], ["serve"]), ([], ["daemon"])]:
+            process = self.launch(*args, AO_TEST_DIRECT="1")
+            self.assertEqual(process.wait(timeout=5), 0)
+            record = json.loads((self.state / "direct.json").read_text())
+            self.assertEqual(record["args"], expected)
+            self.assertFalse(record["hasWebToken"])
+            self.assertFalse(record["hasWebSecret"])
+            self.assertFalse(record["hasCloudKey"])
+            self.assertEqual(record["updates"], "off")
 
     def test_interrupt_stops_both_for_serve_alias(self):
         process = self.launch("serve", "--foreground", AO_PORT="3003", AO_WEB_LISTEN="0.0.0.0:8100")

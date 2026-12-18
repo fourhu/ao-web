@@ -46,7 +46,9 @@ go run ./cmd/ao-web
 
 The local folder picker browses the daemon's filesystem. Container deployments can select paths that are mounted in the container. The container uses the same launcher in daemon mode.
 
-The Web interface disables AO Cloud, usage analytics, error reporting, diagnostic uploads and automatic external web page previews. Agent chat uses the model provider you configure.
+The Web interface hides AO Cloud, mobile pairing, remote hosts, Electron-only browser and computer-use settings, and desktop updates. Usage analytics, error reporting, diagnostic uploads and automatic external link previews are disabled. The Web proxy also denies Cloud credential, mobile and skill-bundle routes. The launcher disables harness update checks and removes AO Cloud service keys from the daemon environment. Web login secrets are supplied only to the Web process. Agent chat uses the model provider you configure.
+
+The embedded renderer remains pinned to v0.15.9. Local project imports, REST requests and terminal mux connections have also been exercised against AO v0.16.0. AO v0.16.0 and v0.16.1 removed the old Cues endpoints, so the Web interface hides Cues.
 
 `.env.example` lists the variables. The process does not load `.env` itself; export them in the shell.
 

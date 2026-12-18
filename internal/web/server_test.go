@@ -154,7 +154,6 @@ func TestRendererReadRoutesAreExplicitlyWhitelisted(t *testing.T) {
 	for _, path := range []string{
 		"/api/v1/settings",
 		"/api/v1/awake",
-		"/api/v1/mobile/status",
 		"/api/v1/system/requirements",
 		"/api/v1/agents",
 		"/api/v1/agents/readiness",
@@ -202,8 +201,8 @@ func TestRendererReadRoutesAreExplicitlyWhitelisted(t *testing.T) {
 	if rr.Code != http.StatusNotFound {
 		t.Fatalf("unsupported computer-use route: expected 404, got %d", rr.Code)
 	}
-	if len(calls) != 31 {
-		t.Fatalf("expected 31 upstream calls, got %d (%v)", len(calls), calls)
+	if len(calls) != 30 {
+		t.Fatalf("expected 30 upstream calls, got %d (%v)", len(calls), calls)
 	}
 }
 
@@ -226,6 +225,12 @@ func TestDirectoryImportRequiresSessionAndTrustedOrigin(t *testing.T) {
 		{"GET", "/api/v1/link-preview", "", true, http.StatusNotFound},
 		{"GET", "/api/cloud/v1/remote-hosts", "", true, http.StatusNotFound},
 		{"GET", "/api/v1/telemetry/identity", "", true, http.StatusNotFound},
+		{"GET", "/api/v1/mobile/status", "", true, http.StatusNotFound},
+		{"POST", "/api/v1/mobile/enable", "http://127.0.0.1:8080", true, http.StatusNotFound},
+		{"GET", "/api/v1/settings/cloud-skills/local", "", true, http.StatusNotFound},
+		{"GET", "/api/v1/settings/cloud-skills/local/example/bundle", "", true, http.StatusNotFound},
+		{"PUT", "/api/cloud/v1/me/providers/codex", "http://127.0.0.1:8080", true, http.StatusNotFound},
+		{"GET", "/api/v1/projects/example/cues", "", true, http.StatusNotFound},
 	} {
 		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(`{"importKind":"project","path":"/some folder"}`))
 		req.Host = "127.0.0.1:8080"

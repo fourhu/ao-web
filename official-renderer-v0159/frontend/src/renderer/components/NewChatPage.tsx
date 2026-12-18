@@ -526,7 +526,7 @@ export function NewChatPage({ projectId, hostId, report }: { projectId: string; 
 				composerTray={
 					<>
 						<NewChatProjectPicker projectId={projectId} hostId={hostId} disabled={frozen || report} onChange={(project) => void navigate({ to: "/new", search: { project, host: hostId }, replace: true })} />
-						{hostId ? null : <MobileConnected />}
+						{hostId || import.meta.env.VITE_AO_WEB === "1" ? null : <MobileConnected />}
 					</>
 				}
 				onSend={send}

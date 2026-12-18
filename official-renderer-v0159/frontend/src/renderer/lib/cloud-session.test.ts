@@ -16,6 +16,15 @@ describe("isCloudSignInConfigured", () => {
   it("shows Cloud sign-in when the WorkOS client ID is configured", () => {
     expect(isCloudSignInConfigured("client_123")).toBe(true);
   });
+
+  it("keeps Cloud sign-in unavailable in AO Web even with a configured client", () => {
+    vi.stubEnv("VITE_AO_WEB", "1");
+    try {
+      expect(isCloudSignInConfigured("client_123")).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });
 
 describe("useCloudSession", () => {

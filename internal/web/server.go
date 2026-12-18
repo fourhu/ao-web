@@ -187,7 +187,7 @@ func (s *Server) allowedPathAndMethod(method, p string) bool {
 	if method == http.MethodGet {
 		switch p {
 		case "/api/v1/projects", "/api/v1/sessions",
-			"/api/v1/settings", "/api/v1/awake", "/api/v1/mobile/status", "/api/v1/fs/dirs",
+			"/api/v1/settings", "/api/v1/awake", "/api/v1/fs/dirs",
 			"/api/v1/system/requirements", "/api/v1/agents", "/api/v1/agents/readiness",
 			"/api/v1/agents/installers", "/api/v1/agents/auth-plans", "/api/v1/agents/install-jobs",
 			"/api/v1/kept-artifacts", "/api/v1/automations", "/api/v1/pr-preview",
@@ -246,7 +246,7 @@ func (s *Server) allowedPathAndMethod(method, p string) bool {
 func isProjectReadPath(p string) bool {
 	parts := strings.Split(strings.Trim(p, "/"), "/")
 	return len(parts) == 5 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "projects" &&
-		parts[3] != "" && (parts[4] == "config" || parts[4] == "permissions" || parts[4] == "cues")
+		parts[3] != "" && (parts[4] == "config" || parts[4] == "permissions")
 }
 
 func isAutomationCollectionPath(p string) bool {

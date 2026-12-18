@@ -210,7 +210,7 @@ function HomePageContent() {
 						<div className="flex items-baseline justify-between gap-4">
 							<h1 className={HOME_SECTION_TITLE_CLASS}>{recentProjects.length === 0 ? t("home.getStarted") : t("home.jumpBack")}</h1>
 							{/* Quiet text link — not filled button / accent. Dashed underline only on hover. */}
-							<Button
+							{import.meta.env.VITE_AO_WEB !== "1" && <Button
 								className="gap-1.5 rounded-none border-0 border-b border-dashed border-transparent pb-px text-sm text-muted-foreground no-underline hover:border-current"
 								onClick={() => void aoBridge.app.openExternal(GITHUB_REPOSITORY_URL)}
 								type="button"
@@ -218,7 +218,7 @@ function HomePageContent() {
 							>
 								<Star className="size-3.5" aria-hidden="true" />
 								{t("home.starUs")}
-							</Button>
+							</Button>}
 						</div>
 
 						<div className="grid grid-cols-2 gap-3">

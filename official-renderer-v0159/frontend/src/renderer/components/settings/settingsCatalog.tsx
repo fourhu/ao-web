@@ -19,6 +19,7 @@ import { RemoteHostsSettings } from "./RemoteHostsSettings";
 import { SettingsSection } from "./SettingsSection";
 import { teamsUnavailable } from "../../hooks/useTeams";
 import { TeamsSection } from "./TeamsSection";
+import { isWebSettingsSectionVisible } from "../../lib/web-settings-visibility";
 
 /** The memory window's own blocks, loaded only when the page is opened: it
  * samples the machine every two seconds while it is on screen. */
@@ -203,7 +204,7 @@ const globalSettingsCatalog: SettingsCatalogItem[] = [
 ];
 
 export function visibleGlobalSettings(context: CatalogContext): SettingsCatalogItem[] {
-	return globalSettingsCatalog.filter((item) => item.visible?.(context) ?? true);
+	return globalSettingsCatalog.filter((item) => isWebSettingsSectionVisible(item.id) && (item.visible?.(context) ?? true));
 }
 
 export function globalSettingsItem(section: GlobalSettingsSection, context: CatalogContext): SettingsCatalogItem {

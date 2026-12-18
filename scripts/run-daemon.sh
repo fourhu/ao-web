@@ -9,6 +9,9 @@ export DO_NOT_TRACK=1
 export AO_TELEMETRY_REMOTE=off
 export AO_TELEMETRY_EVENTS=off
 export AO_SENTRY_DSN=
+export AO_HARNESS_UPDATE_CHECKS=off
+# AO Cloud service keys are not needed by the local daemon or its agents.
+unset AO_API_KEY
 
 usage() {
   cat <<'EOF'
@@ -177,7 +180,9 @@ if [[ "${1:-}" == serve ]]; then
       exit
     fi
   done
+  unset AO_WEB_LOGIN_TOKEN AO_WEB_SESSION_SECRET
   exec ao "$@"
 fi
 
+unset AO_WEB_LOGIN_TOKEN AO_WEB_SESSION_SECRET
 exec ao daemon "$@"

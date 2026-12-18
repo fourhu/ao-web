@@ -563,6 +563,17 @@ describe("SettingsDialog", () => {
 		const pages = (context: { customCoder: boolean; selfServeBilling: boolean; cloudEnabled?: boolean }) =>
 			visibleGlobalSettings({ cloudEnabled: true, diagnostics: false, ...context }).map((item) => item.id);
 
+		it("keeps AO Web settings local even when the upstream offering enables Cloud", () => {
+			vi.stubEnv("VITE_AO_WEB", "1");
+			try {
+				const context = { cloudEnabled: true, diagnostics: false, customCoder: true, selfServeBilling: true, teams: "manage" as const };
+				expect(visibleGlobalSettings(context).map((item) => item.id)).toEqual(["general", "harness", "shortcuts"]);
+				expect(globalSettingsItemsFor("mobile", context).map((item) => item.id)).toEqual(["general"]);
+			} finally {
+				vi.unstubAllEnvs();
+			}
+		});
+
 		it("a B2C self-serve org sees Upgrade and no Coder page", () => {
 			expect(pages({ customCoder: false, selfServeBilling: true })).toContain("billing");
 			expect(pages({ customCoder: false, selfServeBilling: true })).not.toContain("coder");

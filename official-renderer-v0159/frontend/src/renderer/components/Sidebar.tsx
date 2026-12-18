@@ -1452,7 +1452,7 @@ export const Sidebar = memo(function Sidebar({
 						/>
 						<CloudSignInRailButton tabIndex={isCollapsed ? 0 : -1} />
 						<CloudAccountRailButton tabIndex={isCollapsed ? 0 : -1} />
-						<Tooltip>
+						{!isAoWeb && <Tooltip>
 							<TooltipTrigger asChild>
 								<Pressable
 									data-telemetry-id="sidebar.connect_mobile"
@@ -1469,7 +1469,7 @@ export const Sidebar = memo(function Sidebar({
 								</Pressable>
 							</TooltipTrigger>
 							<TooltipContent side="right">{t("settings.connectMobile")}</TooltipContent>
-						</Tooltip>
+						</Tooltip>}
 						<Tooltip>
 							<TooltipTrigger asChild>
 								<Pressable
@@ -3225,7 +3225,7 @@ function FooterAccountRow({
 					</Pressable>
 				)}
 			</div>
-			<FooterMobileMenu onConnectMobile={onConnectMobile} tabIndex={tabIndex} />
+			{!isAoWeb && <FooterMobileMenu onConnectMobile={onConnectMobile} tabIndex={tabIndex} />}
 			{configured ? (
 				<Tooltip>
 					<TooltipTrigger asChild>
