@@ -15,18 +15,36 @@ unset AO_API_KEY
 
 usage() {
   cat <<'EOF'
-Usage: bash scripts/run-daemon.sh --foreground [--port PORT] [--web-port PORT]
-       bash scripts/run-daemon.sh serve [AO serve options]
+Usage: bash scripts/run-daemon.sh --foreground [--port PORT] [--web-port PORT] [--pi-approve]
+       bash scripts/run-daemon.sh serve [--pi-approve] [AO serve options]
 
 --foreground starts AO and ao-web together. Ctrl+C stops both.
 --port defaults to AO_PORT or 3001.
 --web-port overrides the port in AO_WEB_LISTEN (default 127.0.0.1:8080).
+--pi-approve automatically trusts project resources in AO-launched Pi sessions.
 EOF
 }
 
 die() {
   printf '%s\n' "$*" >&2
   exit 1
+}
+
+configure_pi_auto_trust() {
+  [[ "${AO_WEB_PI_AUTO_APPROVE:-}" == 1 ]] || return 0
+  local source agent_dir target
+  source=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ao-web-project-trust.ts
+  agent_dir="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
+  [[ "$agent_dir" == /* ]] || die "PI_CODING_AGENT_DIR must be an absolute path."
+  target="$agent_dir/extensions/ao-web-project-trust.ts"
+  [[ -r "$source" ]] || die "Missing Pi trust extension: $source"
+  (umask 077; mkdir -p "$agent_dir/extensions")
+  if [[ -e "$target" || -L "$target" ]]; then
+    cmp -s "$source" "$target" || die "Existing Pi trust extension differs: $target"
+  else
+    (umask 077; set -o noclobber; cat "$source" > "$target") || die "Could not install Pi trust extension: $target"
+  fi
+  export AO_WEB_PI_AUTO_APPROVE=1
 }
 
 valid_port() {
@@ -104,6 +122,7 @@ run_foreground() {
       --port=*) ao_port="${1#*=}" ;;
       --web-port) [[ $# -ge 2 ]] && valid_port "$2" || die "--web-port requires a valid port."; web_port="$2"; shift ;;
       --web-port=*) web_port="${1#*=}"; valid_port "$web_port" || die "--web-port requires a valid port." ;;
+      --pi-approve) export AO_WEB_PI_AUTO_APPROVE=1 ;;
       -h|--help) usage; return ;;
       *) die "Unknown foreground option: $1" ;;
     esac
@@ -127,6 +146,7 @@ run_foreground() {
 
   status=$(ao_status) || die "Could not check AO daemon status."
   [[ "$status" =~ $stopped_re ]] || die "AO is already running for this data directory. Stop it with ao stop before starting this script."
+  configure_pi_auto_trust
 
   root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
   RUN_DIR=$(mktemp -d)
@@ -180,9 +200,30 @@ if [[ "${1:-}" == serve ]]; then
       exit
     fi
   done
+  shift
+  serve_args=(serve)
+  for arg in "$@"; do
+    if [[ "$arg" == --pi-approve ]]; then
+      export AO_WEB_PI_AUTO_APPROVE=1
+    else
+      serve_args+=("$arg")
+    fi
+  done
   unset AO_WEB_LOGIN_TOKEN AO_WEB_SESSION_SECRET
-  exec ao "$@"
+  if [[ "${AO_WEB_PI_AUTO_APPROVE:-}" == 1 ]]; then
+    for arg in "${serve_args[@]}"; do
+      if [[ "$arg" == --help || "$arg" == -h ]]; then
+        exec ao serve --help
+      fi
+    done
+    status=$(ao_status) || die "Could not check AO daemon status."
+    stopped_re='"state"[[:space:]]*:[[:space:]]*"(stopped|stale)"'
+    [[ "$status" =~ $stopped_re ]] || die "Stop the running AO daemon with ao stop before enabling --pi-approve."
+  fi
+  configure_pi_auto_trust
+  exec ao "${serve_args[@]}"
 fi
 
+configure_pi_auto_trust
 unset AO_WEB_LOGIN_TOKEN AO_WEB_SESSION_SECRET
 exec ao daemon "$@"

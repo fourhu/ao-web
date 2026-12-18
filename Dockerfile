@@ -89,6 +89,7 @@ COPY --from=tools /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=tools /opt/ao-web/tools /opt/ao-web/tools
 COPY deploy/openshell/entrypoint.sh /usr/local/bin/ao-web-entrypoint
 COPY scripts/run-daemon.sh /usr/local/bin/ao-web-daemon
+COPY scripts/ao-web-project-trust.ts /usr/local/bin/ao-web-project-trust.ts
 COPY deploy/openshell/provider-azure-devops.example.yaml /usr/lib/ao-web/provider-azure-devops.example.yaml
 COPY deploy/openshell/versions.lock /usr/lib/ao-web/versions.lock
 COPY deploy/openshell/licenses /usr/share/doc/ao-web/licenses

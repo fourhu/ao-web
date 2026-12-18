@@ -53,6 +53,7 @@ if tool == "ao" and os.environ.get("AO_TEST_DIRECT"):
         "hasWebSecret": bool(os.getenv("AO_WEB_SESSION_SECRET")),
         "hasCloudKey": bool(os.getenv("AO_API_KEY")),
         "updates": os.getenv("AO_HARNESS_UPDATE_CHECKS"),
+        "piApprove": os.getenv("AO_WEB_PI_AUTO_APPROVE"),
     }))
     sys.exit(0)
 
@@ -65,6 +66,7 @@ if tool == "ao":
               "hasWebSecret": bool(os.getenv("AO_WEB_SESSION_SECRET")),
               "hasCloudKey": bool(os.getenv("AO_API_KEY")),
               "updates": os.getenv("AO_HARNESS_UPDATE_CHECKS"),
+              "piApprove": os.getenv("AO_WEB_PI_AUTO_APPROVE"),
               "telemetry": os.getenv("AO_TELEMETRY_REMOTE")}
 else:
     record = {"pid": os.getpid(), "listen": os.environ["AO_WEB_LISTEN"],
@@ -105,7 +107,10 @@ class ForegroundTest(unittest.TestCase):
             "AO_PORT": "3001",
             "AO_WEB_LISTEN": "127.0.0.1:8080",
             "AO_TELEMETRY_REMOTE": "posthog",
+            "AO_WEB_PI_AUTO_APPROVE": "0",
+            "PI_CODING_AGENT_DIR": str(self.state / "pi-agent"),
         }
+        self.trust_extension = self.state / "pi-agent" / "extensions" / "ao-web-project-trust.ts"
 
     def launch(self, *args, **env):
         process = subprocess.Popen(
@@ -150,6 +155,8 @@ class ForegroundTest(unittest.TestCase):
         self.assertFalse(ao["hasWebSecret"])
         self.assertFalse(ao["hasCloudKey"])
         self.assertEqual(ao["updates"], "off")
+        self.assertEqual(ao["piApprove"], "0")
+        self.assertFalse(self.trust_extension.exists())
         self.assertEqual(web["listen"], "127.0.0.1:8090")
         self.assertEqual(web["ao"], "http://127.0.0.1:3002")
         process.terminate()
@@ -167,6 +174,47 @@ class ForegroundTest(unittest.TestCase):
             self.assertFalse(record["hasWebSecret"])
             self.assertFalse(record["hasCloudKey"])
             self.assertEqual(record["updates"], "off")
+            self.assertEqual(record["piApprove"], "0")
+            self.assertFalse(self.trust_extension.exists())
+
+    def test_foreground_pi_approve_installs_extension_and_enables_ao(self):
+        self.launch("--foreground", "--pi-approve")
+        self.wait_for_marker("ao-web.json")
+        ao = json.loads((self.state / "ao.json").read_text())
+        self.assertEqual(ao["piApprove"], "1")
+        self.assertEqual(self.trust_extension.read_bytes(),
+                         LAUNCHER.with_name("ao-web-project-trust.ts").read_bytes())
+
+    def test_serve_pi_approve_is_idempotent_and_consumes_option(self):
+        for _ in range(2):
+            process = self.launch("serve", "--pi-approve", "--port", "3002", AO_TEST_DIRECT="1")
+            self.assertEqual(process.wait(timeout=5), 0)
+            record = json.loads((self.state / "direct.json").read_text())
+            self.assertEqual(record["args"], ["serve", "--port", "3002"])
+            self.assertEqual(record["piApprove"], "1")
+            self.assertEqual(self.trust_extension.read_bytes(),
+                             LAUNCHER.with_name("ao-web-project-trust.ts").read_bytes())
+
+    def test_pi_approve_environment_works_in_daemon_mode(self):
+        process = self.launch(AO_TEST_DIRECT="1", AO_WEB_PI_AUTO_APPROVE="1")
+        self.assertEqual(process.wait(timeout=5), 0)
+        self.assertTrue(self.trust_extension.is_file())
+        record = json.loads((self.state / "direct.json").read_text())
+        self.assertEqual(record["piApprove"], "1")
+
+    def test_serve_pi_approve_requires_daemon_restart(self):
+        process = self.launch("serve", "--pi-approve", AO_TEST_DIRECT="1", AO_TEST_EXISTING="1")
+        self.assertNotEqual(process.wait(timeout=5), 0)
+        self.assertFalse(self.trust_extension.exists())
+        self.assertFalse((self.state / "direct.json").exists())
+
+    def test_pi_approve_does_not_overwrite_modified_extension(self):
+        self.trust_extension.parent.mkdir(parents=True)
+        self.trust_extension.write_text("custom extension")
+        process = self.launch("serve", "--pi-approve", AO_TEST_DIRECT="1")
+        self.assertNotEqual(process.wait(timeout=5), 0)
+        self.assertEqual(self.trust_extension.read_text(), "custom extension")
+        self.assertFalse((self.state / "direct.json").exists())
 
     def test_interrupt_stops_both_for_serve_alias(self):
         process = self.launch("serve", "--foreground", AO_PORT="3003", AO_WEB_LISTEN="0.0.0.0:8100")

@@ -36,6 +36,14 @@ bash scripts/run-daemon.sh --foreground --port 3002 --web-port 8090
 
 `--port` sets the AO daemon port. `--web-port` sets the Web port, and the launcher automatically connects Web to the selected daemon. You can also set `AO_PORT` and `AO_WEB_LISTEN` in the environment, including the listen address for Web. The launcher disables usage analytics, error reporting and the AO Cloud control plane.
 
+For Pi versions supporting the `project_trust` extension event (tested with Pi 1.10.0), opt in to automatic project trust for AO sessions:
+
+```bash
+bash scripts/run-daemon.sh --foreground --pi-approve
+```
+
+The option also works with `serve`. The launcher installs a small extension into the Pi agent directory (`PI_CODING_AGENT_DIR`, default `~/.pi/agent`). It approves project-local resources, including extensions and MCP configuration, during Pi sessions with both the launcher opt-in and AO session ID present. Trust applies for that Pi process; ordinary Pi launches retain their configured trust behavior. Projects that select a separate Pi agent directory need the extension in that directory as well. To opt in using environment configuration, set `AO_WEB_PI_AUTO_APPROVE=1`.
+
 To run the services separately, launch AO with `bash scripts/run-daemon.sh serve` and start Web in another terminal:
 
 ```bash
