@@ -11,16 +11,17 @@ import (
 )
 
 type Config struct {
-	ListenAddr        string
-	AOBaseURL         *url.URL
-	PublicURL         *url.URL
-	LoginToken        string
-	SessionSecret     []byte
-	SessionTTL        time.Duration
-	CookieSecure      bool
-	CookieName        string
-	DefaultAgent      string
-	CodexApprovalMode string
+	ListenAddr          string
+	AOBaseURL           *url.URL
+	PublicURL           *url.URL
+	LoginToken          string
+	SessionSecret       []byte
+	SessionTTL          time.Duration
+	CookieSecure        bool
+	CookieName          string
+	DefaultAgent        string
+	CodexApprovalMode   string
+	DefaultOrchestrator OrchestratorDefaults
 }
 
 func LoadConfigFromEnv() (Config, error) {
@@ -30,6 +31,14 @@ func LoadConfigFromEnv() (Config, error) {
 	}
 	codexApprovalMode := os.Getenv("AO_WEB_CODEX_APPROVAL_MODE")
 	if err := validateCodexApprovalMode(codexApprovalMode); err != nil {
+		return Config{}, err
+	}
+	orchestrator, err := normalizeOrchestratorDefaults(defaultAgent, OrchestratorDefaults{
+		Agent:  os.Getenv("AO_WEB_ORCHESTRATOR_AGENT"),
+		Model:  os.Getenv("AO_WEB_ORCHESTRATOR_MODEL"),
+		Effort: os.Getenv("AO_WEB_ORCHESTRATOR_EFFORT"),
+	})
+	if err != nil {
 		return Config{}, err
 	}
 	listen := getenvDefault("AO_WEB_LISTEN", "127.0.0.1:8080")
@@ -85,16 +94,17 @@ func LoadConfigFromEnv() (Config, error) {
 	}
 
 	return Config{
-		ListenAddr:        listen,
-		AOBaseURL:         aoURL,
-		PublicURL:         publicURL,
-		LoginToken:        loginToken,
-		SessionSecret:     secret,
-		SessionTTL:        ttl,
-		CookieSecure:      cookieSecure,
-		CookieName:        "ao_web_session",
-		DefaultAgent:      defaultAgent,
-		CodexApprovalMode: codexApprovalMode,
+		ListenAddr:          listen,
+		AOBaseURL:           aoURL,
+		PublicURL:           publicURL,
+		LoginToken:          loginToken,
+		SessionSecret:       secret,
+		SessionTTL:          ttl,
+		CookieSecure:        cookieSecure,
+		CookieName:          "ao_web_session",
+		DefaultAgent:        defaultAgent,
+		CodexApprovalMode:   codexApprovalMode,
+		DefaultOrchestrator: orchestrator,
 	}, nil
 }
 

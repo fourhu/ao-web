@@ -37,6 +37,10 @@ func NewServer(cfg Config) (*Server, error) {
 	if err := validateCodexApprovalMode(cfg.CodexApprovalMode); err != nil {
 		return nil, err
 	}
+	cfg.DefaultOrchestrator, err = normalizeOrchestratorDefaults(defaultAgent, cfg.DefaultOrchestrator)
+	if err != nil {
+		return nil, err
+	}
 
 	p := httputil.NewSingleHostReverseProxy(cfg.AOBaseURL)
 	origDirector := p.Director
@@ -81,7 +85,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		serveLoginPage(w, r)
 		return
 	}
-	if serveUI(w, r, s.cfg.DefaultAgent, s.cfg.CodexApprovalMode) {
+	if serveUI(w, r, s.cfg) {
 		return
 	}
 
@@ -172,6 +176,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/projects" {
+			body, err = s.withOrchestratorDefaults(body)
+			if err != nil {
+				http.Error(w, "could not apply orchestrator defaults", http.StatusBadRequest)
+				return
+			}
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		rp.Body = io.NopCloser(bytes.NewReader(body))

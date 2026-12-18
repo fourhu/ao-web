@@ -265,6 +265,24 @@ describe("defaultProjectAgents", () => {
 		}
 	});
 
+	it("uses the configured default orchestrator independently of the other roles", () => {
+		vi.stubEnv("VITE_AO_WEB", "1");
+		const meta = document.createElement("meta");
+		meta.name = "ao-web-orchestrator-agent";
+		meta.content = "codex";
+		document.head.append(meta);
+		try {
+			expect(defaultProjectAgents([])).toEqual({
+				workerAgent: "pi",
+				orchestratorAgent: "codex",
+				reviewerAgent: "pi",
+			});
+		} finally {
+			meta.remove();
+			vi.unstubAllEnvs();
+		}
+	});
+
 	it("starts every role on the most preferred agent", () => {
 		expect(defaultProjectAgents([agent("claude-code", "not_installed"), agent("codex")])).toEqual({
 			workerAgent: "codex",

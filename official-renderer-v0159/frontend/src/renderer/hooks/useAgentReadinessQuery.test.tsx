@@ -120,6 +120,23 @@ describe("agent readiness query", () => {
 });
 
 describe("project agent defaults", () => {
+	it("uses the Web runtime orchestrator separately from the worker", async () => {
+		vi.stubEnv("VITE_AO_WEB", "1");
+		const meta = document.createElement("meta");
+		meta.name = "ao-web-orchestrator-agent";
+		meta.content = "codex";
+		document.head.append(meta);
+		try {
+			await expect(loadProjectAgentDefaults(new QueryClient())).resolves.toEqual({
+				workerAgent: "pi", orchestratorAgent: "codex", reviewerAgent: "pi",
+			});
+			expect(getMock).not.toHaveBeenCalled();
+		} finally {
+			meta.remove();
+			vi.unstubAllEnvs();
+		}
+	});
+
 	it("uses the Web launcher's configured agent without silently choosing another", async () => {
 		vi.stubEnv("VITE_AO_WEB", "1");
 		const meta = document.createElement("meta");

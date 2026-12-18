@@ -74,7 +74,10 @@ else:
     record = {"pid": os.getpid(), "listen": os.environ["AO_WEB_LISTEN"],
               "ao": os.environ["AO_WEB_AO_URL"],
               "defaultAgent": os.getenv("AO_WEB_DEFAULT_AGENT"),
-              "codexApprovalMode": os.getenv("AO_WEB_CODEX_APPROVAL_MODE")}
+              "codexApprovalMode": os.getenv("AO_WEB_CODEX_APPROVAL_MODE"),
+              "orchestratorAgent": os.getenv("AO_WEB_ORCHESTRATOR_AGENT"),
+              "orchestratorModel": os.getenv("AO_WEB_ORCHESTRATOR_MODEL"),
+              "orchestratorEffort": os.getenv("AO_WEB_ORCHESTRATOR_EFFORT")}
 
 def stop(signum, frame):
     (state / (tool + ".stopped")).touch()
@@ -115,6 +118,9 @@ class ForegroundTest(unittest.TestCase):
             "AO_WEB_DEFAULT_AGENT": "",
             "AO_AGENT": "",
             "AO_WEB_CODEX_APPROVAL_MODE": "",
+            "AO_WEB_ORCHESTRATOR_AGENT": "",
+            "AO_WEB_ORCHESTRATOR_MODEL": "",
+            "AO_WEB_ORCHESTRATOR_EFFORT": "",
             "PI_CODING_AGENT_DIR": str(self.state / "pi-agent"),
         }
         self.trust_extension = self.state / "pi-agent" / "extensions" / "ao-web-project-trust.ts"
@@ -179,6 +185,20 @@ class ForegroundTest(unittest.TestCase):
         ao = json.loads((self.state / "ao.json").read_text())
         self.assertEqual(web["defaultAgent"], "codex")
         self.assertEqual(ao["defaultAgent"], "codex")
+
+    def test_foreground_orchestrator_defaults(self):
+        self.launch("--foreground", "--agent", "pi", "--orchestrator-agent", "codex",
+                    "--orchestrator-model=gpt-5.4", "--orchestrator-effort", "high")
+        web = self.wait_for_marker("ao-web.json")
+        self.assertEqual(web["defaultAgent"], "pi")
+        self.assertEqual(web["orchestratorAgent"], "codex")
+        self.assertEqual(web["orchestratorModel"], "gpt-5.4")
+        self.assertEqual(web["orchestratorEffort"], "high")
+
+    def test_invalid_orchestrator_agent_does_not_start_services(self):
+        process = self.launch("--foreground", "--orchestrator-agent", "cursor")
+        self.assertNotEqual(process.wait(timeout=5), 0)
+        self.assertFalse((self.state / "ao.json").exists())
 
     def test_foreground_codex_approval_options(self):
         for flag, expected in [("--approve-for-me", "auto"), ("--ask-for-approval", "accept-edits"), ("--full-access", "default")]:

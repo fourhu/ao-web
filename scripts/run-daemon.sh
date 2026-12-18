@@ -17,12 +17,16 @@ usage() {
   cat <<'EOF'
 Usage: bash scripts/run-daemon.sh --foreground [--port PORT] [--web-port PORT] [--agent AGENT] [--pi-approve]
        [--approve-for-me | --ask-for-approval | --full-access]
+       [--orchestrator-agent AGENT] [--orchestrator-model MODEL] [--orchestrator-effort EFFORT]
        bash scripts/run-daemon.sh serve [--agent AGENT] [--pi-approve] [AO serve options]
 
 --foreground starts AO and ao-web together. Ctrl+C stops both.
 --port defaults to AO_PORT or 3001.
 --web-port overrides the port in AO_WEB_LISTEN (default 127.0.0.1:8080).
 --agent sets the default to pi, codex or opencode (default pi).
+--orchestrator-agent sets the default orchestrator for new projects (inherits --agent).
+--orchestrator-model sets its default model.
+--orchestrator-effort sets its default reasoning effort.
 --pi-approve automatically trusts project resources in AO-launched Pi sessions.
 --approve-for-me uses Codex automatic approval review for new Web sessions.
 --ask-for-approval uses Codex workspace sandbox with manual approval.
@@ -124,6 +128,7 @@ wait_for_ao() {
 
 run_foreground() {
   local ao_port="${AO_PORT:-3001}" web_port="" default_agent="" codex_approval="" root status
+  local orchestrator_agent="" orchestrator_model="" orchestrator_effort=""
   local stopped_re='"state"[[:space:]]*:[[:space:]]*"(stopped|stale)"'
   AO_PID=
   WEB_PID=
@@ -139,6 +144,12 @@ run_foreground() {
       --web-port=*) web_port="${1#*=}"; valid_port "$web_port" || die "--web-port requires a valid port." ;;
       --agent) [[ $# -ge 2 && -n "$2" ]] || die "--agent requires an agent."; default_agent="$2"; shift ;;
       --agent=*) default_agent="${1#*=}"; [[ -n "$default_agent" ]] || die "--agent requires an agent." ;;
+      --orchestrator-agent) [[ $# -ge 2 && -n "$2" ]] || die "--orchestrator-agent requires an agent."; orchestrator_agent="$2"; shift ;;
+      --orchestrator-agent=*) orchestrator_agent="${1#*=}"; [[ -n "$orchestrator_agent" ]] || die "--orchestrator-agent requires an agent." ;;
+      --orchestrator-model) [[ $# -ge 2 && -n "$2" ]] || die "--orchestrator-model requires a model."; orchestrator_model="$2"; shift ;;
+      --orchestrator-model=*) orchestrator_model="${1#*=}"; [[ -n "$orchestrator_model" ]] || die "--orchestrator-model requires a model." ;;
+      --orchestrator-effort) [[ $# -ge 2 && -n "$2" ]] || die "--orchestrator-effort requires an effort."; orchestrator_effort="$2"; shift ;;
+      --orchestrator-effort=*) orchestrator_effort="${1#*=}"; [[ -n "$orchestrator_effort" ]] || die "--orchestrator-effort requires an effort." ;;
       --pi-approve) export AO_WEB_PI_AUTO_APPROVE=1 ;;
       --approve-for-me|--ask-for-approval|--full-access)
         [[ -z "$codex_approval" ]] || die "Choose only one Codex approval option."
@@ -156,6 +167,13 @@ run_foreground() {
 
   valid_port "$ao_port" || die "Invalid AO port: $ao_port"
   configure_default_agent "$default_agent"
+  export AO_WEB_ORCHESTRATOR_AGENT="${orchestrator_agent:-${AO_WEB_ORCHESTRATOR_AGENT:-}}"
+  export AO_WEB_ORCHESTRATOR_MODEL="${orchestrator_model:-${AO_WEB_ORCHESTRATOR_MODEL:-}}"
+  export AO_WEB_ORCHESTRATOR_EFFORT="${orchestrator_effort:-${AO_WEB_ORCHESTRATOR_EFFORT:-}}"
+  case "$AO_WEB_ORCHESTRATOR_AGENT" in
+    ""|pi|codex|opencode) ;;
+    *) die "Invalid orchestrator agent: $AO_WEB_ORCHESTRATOR_AGENT (expected pi, codex or opencode)." ;;
+  esac
   export AO_WEB_CODEX_APPROVAL_MODE="${codex_approval:-${AO_WEB_CODEX_APPROVAL_MODE:-}}"
   case "$AO_WEB_CODEX_APPROVAL_MODE" in
     ""|auto|accept-edits|default) ;;

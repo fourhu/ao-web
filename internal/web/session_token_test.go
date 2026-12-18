@@ -69,6 +69,27 @@ func TestLoadConfigCodexApprovalMode(t *testing.T) {
 	}
 }
 
+func TestLoadConfigOrchestratorDefaults(t *testing.T) {
+	t.Setenv("AO_WEB_LOGIN_TOKEN", "unit-test-login")
+	t.Setenv("AO_WEB_DEFAULT_AGENT", "pi")
+	t.Setenv("AO_WEB_ORCHESTRATOR_MODEL", "gpt-5.4")
+	t.Setenv("AO_WEB_ORCHESTRATOR_EFFORT", "high")
+	t.Setenv("AO_WEB_ORCHESTRATOR_AGENT", "codex")
+	cfg, err := LoadConfigFromEnv()
+	if err != nil || cfg.DefaultOrchestrator != (OrchestratorDefaults{Agent: "codex", Model: "gpt-5.4", Effort: "high"}) {
+		t.Fatalf("unexpected config %+v, err %v", cfg.DefaultOrchestrator, err)
+	}
+	t.Setenv("AO_WEB_ORCHESTRATOR_AGENT", "")
+	cfg, err = LoadConfigFromEnv()
+	if err != nil || cfg.DefaultOrchestrator.Agent != "pi" {
+		t.Fatalf("orchestrator should inherit default agent: %+v, err %v", cfg.DefaultOrchestrator, err)
+	}
+	t.Setenv("AO_WEB_ORCHESTRATOR_AGENT", "cursor")
+	if _, err = LoadConfigFromEnv(); err == nil {
+		t.Fatal("unsupported orchestrator should be rejected")
+	}
+}
+
 func TestLoginRejectsOldTokenAfterRotation(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)

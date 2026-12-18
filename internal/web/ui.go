@@ -43,7 +43,7 @@ func extractCSPMeta(data []byte) string {
 	return html.UnescapeString(string(match[1]))
 }
 
-func serveUI(w http.ResponseWriter, r *http.Request, defaultAgent, codexApprovalMode string) bool {
+func serveUI(w http.ResponseWriter, r *http.Request, cfg Config) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
 	}
@@ -71,9 +71,12 @@ func serveUI(w http.ResponseWriter, r *http.Request, defaultAgent, codexApproval
 		if csp := extractCSPMeta(data); csp != "" {
 			w.Header().Set("Content-Security-Policy", csp)
 		}
-		meta := `<head><meta name="ao-web-default-agent" content="` + html.EscapeString(defaultAgent) + `">`
-		if codexApprovalMode != "" {
-			meta += `<meta name="ao-web-codex-approval-mode" content="` + html.EscapeString(codexApprovalMode) + `">`
+		meta := `<head><meta name="ao-web-default-agent" content="` + html.EscapeString(cfg.DefaultAgent) + `">`
+		if cfg.CodexApprovalMode != "" {
+			meta += `<meta name="ao-web-codex-approval-mode" content="` + html.EscapeString(cfg.CodexApprovalMode) + `">`
+		}
+		if cfg.DefaultOrchestrator.Agent != "" {
+			meta += `<meta name="ao-web-orchestrator-agent" content="` + html.EscapeString(cfg.DefaultOrchestrator.Agent) + `">`
 		}
 		data = bytes.Replace(data, []byte("<head>"), []byte(meta), 1)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

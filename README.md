@@ -44,6 +44,16 @@ bash scripts/run-daemon.sh --foreground --agent codex --web-port 8090
 
 `--agent` accepts `pi` (default), `codex`, and `opencode`. It configures the daemon and the Web defaults for new projects and standalone sessions. Existing projects retain their configured agents, and the Web agent picker still offers the supported alternatives. Install and authenticate the chosen CLI locally before launching sessions. When starting the services separately, pass the same `AO_WEB_DEFAULT_AGENT` environment variable to both the launcher and Web process (or set `AO_AGENT`).
 
+Set a reusable default orchestrator for new projects, independently of the worker and reviewer:
+
+```bash
+bash scripts/run-daemon.sh --foreground --agent pi \
+  --orchestrator-agent codex --orchestrator-model gpt-5.4 \
+  --orchestrator-effort high
+```
+
+The orchestrator agent inherits `--agent` when no independent agent is specified. The model and effort are copied into each newly registered project's orchestrator role, and can be changed in that project's settings. Existing projects keep their saved configuration. Use the selected harness's supported model ID and reasoning effort.
+
 Choose the default permission mode for new Codex sessions created through Web:
 
 ```bash
@@ -85,6 +95,9 @@ The embedded renderer remains pinned to v0.15.9. Local project imports, REST req
 | `AO_WEB_LISTEN` | `127.0.0.1:8080` | Bind address. |
 | `AO_WEB_AO_URL` | `http://127.0.0.1:3001` | AO daemon. `http` only. |
 | `AO_WEB_DEFAULT_AGENT` | `pi` | Default agent for new projects and standalone sessions. Also accepts `codex` or `opencode`; falls back to `AO_AGENT` if set. |
+| `AO_WEB_ORCHESTRATOR_AGENT` | inherits default agent | Initial orchestrator agent for new projects. |
+| `AO_WEB_ORCHESTRATOR_MODEL` | unset | Initial orchestrator model override for new projects. |
+| `AO_WEB_ORCHESTRATOR_EFFORT` | unset | Initial orchestrator reasoning effort for new projects. |
 | `AO_WEB_CODEX_APPROVAL_MODE` | unset | New Codex session permission default. Values `auto` (Approve for me), `accept-edits` (Ask for approval), and `default` (Full access). |
 | `AO_WEB_PUBLIC_URL` | empty | Public origin used for Host/Origin checks when you are not on loopback. |
 | `AO_WEB_LOGIN_TOKEN` | required | Shared login secret. Not an AO account token. |
