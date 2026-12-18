@@ -194,7 +194,7 @@ func stringField(m map[string]any, key string) string {
 }
 
 func isAgentPolicyPath(method, p string) bool {
-	if method == "POST" && (p == "/api/v1/projects" || p == "/api/v1/orchestrators/delegate" || p == "/api/v1/agents/readiness/ensure" || p == "/api/v1/automations") {
+	if method == "POST" && (p == "/api/v1/projects" || p == "/api/v1/sessions" || p == "/api/v1/orchestrators" || p == "/api/v1/orchestrators/delegate" || p == "/api/v1/agents/readiness/ensure" || p == "/api/v1/automations") {
 		return true
 	}
 	if method == "PUT" && isExactProjectItemPath(p) {

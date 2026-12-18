@@ -208,14 +208,21 @@ func (s *Server) allowedPathAndMethod(method, p string) bool {
 		return false
 	}
 
-	if p == "/api/v1/projects" {
-		return method == http.MethodPost
-	}
-	if p == "/api/v1/projects/initialize" || p == "/api/v1/imports/validate" {
+	switch p {
+	case "/api/v1/projects", "/api/v1/projects/initialize", "/api/v1/imports/validate",
+		"/api/v1/projects/clone/check", "/api/v1/projects/clone/prepare",
+		"/api/v1/projects/clone/prepare/stream", "/api/v1/projects/clone/cleanup",
+		"/api/v1/sessions":
 		return method == http.MethodPost
 	}
 	if isExactProjectItemPath(p) {
-		return method == http.MethodPut
+		return method == http.MethodPut || method == http.MethodDelete
+	}
+	if isProjectPermissionsPath(p) {
+		return method == http.MethodPatch || method == http.MethodDelete
+	}
+	if isProjectTaskPreparePath(p) {
+		return method == http.MethodPost
 	}
 	if p == "/api/v1/orchestrators" || p == "/api/v1/orchestrators/delegate" {
 		return method == http.MethodPost
@@ -238,9 +245,23 @@ func (s *Server) allowedPathAndMethod(method, p string) bool {
 			return allowedSessionPutTail(tail)
 		case http.MethodPatch:
 			return allowedSessionPatchTail(tail)
+		case http.MethodDelete:
+			return len(tail) == 0 || (len(tail) == 1 && (tail[0] == "pin" || tail[0] == "interface-transition"))
 		}
 	}
 	return false
+}
+
+func isProjectPermissionsPath(p string) bool {
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	return len(parts) == 5 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "projects" &&
+		parts[3] != "" && parts[4] == "permissions"
+}
+
+func isProjectTaskPreparePath(p string) bool {
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	return len(parts) == 6 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "projects" &&
+		parts[3] != "" && parts[4] == "tasks" && parts[5] == "prepare"
 }
 
 func isProjectReadPath(p string) bool {
@@ -298,9 +319,16 @@ func allowedSessionGetTail(tail []string) bool {
 	}
 	if len(tail) == 2 && tail[0] == "workspace" {
 		switch tail[1] {
-		case "paths", "files", "manifest", "history", "events":
+		case "paths", "files", "file", "manifest", "history", "events", "branches", "tree", "search", "resolve":
 			return true
 		}
+	}
+	if len(tail) == 3 && tail[0] == "workspace" {
+		return (tail[1] == "file" && (tail[2] == "revision" || tail[2] == "blob")) ||
+			(tail[1] == "search" && tail[2] == "content")
+	}
+	if len(tail) == 3 && tail[0] == "background-tasks" {
+		return tail[1] != "" && tail[2] == "output"
 	}
 	return false
 }
@@ -332,19 +360,29 @@ func safePathSegments(parts []string) bool {
 func allowedSessionPostTail(tail []string) bool {
 	if len(tail) == 1 {
 		switch tail[0] {
-		case "send", "chat-view", "provider-switch":
+		case "send", "chat-view", "provider-switch",
+			"resume-agent", "exit-agent", "restore", "kill", "fork", "pin", "interface-transition":
 			return true
 		}
 	}
 	if len(tail) == 2 && tail[0] == "workspace" && tail[1] == "diffs" {
 		return true
 	}
+	if len(tail) == 3 && tail[0] == "workspace" && tail[1] == "history" && tail[2] == "selection" {
+		return true
+	}
+	if len(tail) == 3 && tail[0] == "background-tasks" && tail[1] != "" && tail[2] == "stop" {
+		return true
+	}
 	if len(tail) >= 1 && tail[0] == "conversation" {
 		if len(tail) == 2 {
 			switch tail[1] {
-			case "messages", "steer", "interrupt", "steer-or-send", "prompt-suggestion":
+			case "messages", "steer", "interrupt", "steer-or-send", "prompt-suggestion", "compact":
 				return true
 			}
+		}
+		if len(tail) == 3 && tail[1] == "file-references" && tail[2] == "resolve" {
+			return true
 		}
 		if len(tail) == 4 && (tail[1] == "approvals" || tail[1] == "inputs") && tail[2] != "" && tail[3] == "resolve" {
 			return true
@@ -354,11 +392,15 @@ func allowedSessionPostTail(tail []string) bool {
 }
 
 func allowedSessionPutTail(tail []string) bool {
-	return len(tail) == 2 && tail[0] == "conversation" && tail[1] == "title"
+	return len(tail) == 2 && ((tail[0] == "conversation" && tail[1] == "title") ||
+		(tail[0] == "workspace" && tail[1] == "file"))
 }
 
 func allowedSessionPatchTail(tail []string) bool {
-	return len(tail) == 4 && tail[0] == "conversation" && tail[1] == "turns" && tail[2] != "" && tail[3] == "auto-resume"
+	return len(tail) == 0 ||
+		(len(tail) == 2 && tail[0] == "conversation" && tail[1] == "settings") ||
+		(len(tail) == 3 && tail[0] == "conversation" && tail[1] == "config-options" && tail[2] != "") ||
+		(len(tail) == 4 && tail[0] == "conversation" && tail[1] == "turns" && tail[2] != "" && tail[3] == "auto-resume")
 }
 
 type loginRequest struct {

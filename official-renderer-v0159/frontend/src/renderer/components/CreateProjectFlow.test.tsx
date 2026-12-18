@@ -274,7 +274,7 @@ vi.mock("./CreateProjectAgentSheet", async (importOriginal) => ({
 // These tests only care whether the clone flow is on screen and that the
 // droppedPath guard leaves it alone, so a thin stub keeps the suite focused.
 vi.mock("./CloneRepositoryDialog", () => ({
-	default: ({ disabled, error, firstRun, open, onBack, onChange, onClose, onContinue, onOpenLocalFolder, onStartStandaloneAgent, onChatsImported, onUseExisting, progress, value }: {
+	default: ({ disabled, error, firstRun, open, onBack, onChange, onClose, onContinue, onOpenLocalFolder, onStartStandaloneAgent, onChatsImported, onUseExisting, onChooseRemoteDestination, progress, value }: {
 		disabled?: boolean;
 		error?: string | null;
 		firstRun?: boolean;
@@ -286,6 +286,7 @@ vi.mock("./CloneRepositoryDialog", () => ({
 		onStartStandaloneAgent?: () => void;
 		onChatsImported?: () => void;
 		onUseExisting?: (path: string) => void;
+		onChooseRemoteDestination?: () => void;
 		open: boolean;
 		progress?: { phase: string } | null;
 		value: { remoteUrl: string; destinationParent: string };
@@ -304,6 +305,7 @@ vi.mock("./CloneRepositoryDialog", () => ({
 				{firstRun ? <button type="button" onClick={onStartStandaloneAgent}>Start a standalone agent</button> : null}
 				{onChatsImported ? <button type="button" onClick={onChatsImported}>Chats imported</button> : null}
 				<button type="button" disabled={disabled} onClick={() => onUseExisting?.("/repo/existing")}>Use existing checkout</button>
+				{onChooseRemoteDestination ? <button type="button" onClick={onChooseRemoteDestination}>Choose clone destination</button> : null}
 				<button type="button" onClick={() => onContinue?.({ remoteUrl: "file:///source/empty-repository.git", destinationParent: "/repo", targetPath: "/repo/empty-repository" })}>
 					Continue clone
 				</button>
@@ -345,6 +347,18 @@ function renderChooseFlow(overrides: Partial<ComponentProps<typeof CreateProject
 		<CreateProjectFlow mode="choose" {...noop} {...overrides}>
 			{({ choosePath }) => <button onClick={choosePath}>New project</button>}
 		</CreateProjectFlow>,
+	);
+}
+
+function renderWebChooseFlow(overrides: Partial<ComponentProps<typeof CreateProjectFlow>> = {}) {
+	vi.stubEnv("VITE_AO_WEB", "1");
+	onTestFinished(() => vi.unstubAllEnvs());
+	return render(
+		<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+			<CreateProjectFlow mode="choose" {...noop} {...overrides}>
+				{({ choosePath }) => <button onClick={choosePath}>New project</button>}
+			</CreateProjectFlow>
+		</QueryClientProvider>,
 	);
 }
 
@@ -1100,6 +1114,84 @@ describe("CreateProjectFlow project import validation", () => {
 		expect(apiMocks.POST).toHaveBeenNthCalledWith(2, "/api/v1/imports/validate", {
 			body: { importKind: "project", path: "/repo/project" },
 		});
+	});
+
+	it("uses the typed local folder for a web project import", async () => {
+		const user = userEvent.setup();
+		const onCreateProject = vi.fn().mockResolvedValue(undefined);
+		hostMocks.bGet
+			.mockResolvedValueOnce({ data: { path: "/repo", parent: "/", entries: [], truncated: false } })
+			.mockResolvedValueOnce({ data: { path: "/repo/project", parent: "/repo", entries: [], truncated: false } });
+		apiMocks.POST.mockResolvedValueOnce({ data: projectValidation("/repo/project") });
+		renderWebChooseFlow({ onCreateProject });
+		await openSource(user, "Open a local folder");
+		await user.type(await screen.findByRole("textbox", { name: "Folder path on host" }), "/repo/project");
+		await user.click(screen.getByRole("button", { name: "Use this folder" }));
+		expect(await screen.findByTestId("agent-sheet")).toHaveAttribute("data-kind", "single_repo");
+		expect(screen.getByTestId("agent-sheet")).toHaveAttribute("data-path", "/repo/project");
+		expect(apiMocks.POST).toHaveBeenCalledExactlyOnceWith("/api/v1/imports/validate", { body: { importKind: "project", path: "/repo/project" } });
+		await user.click(screen.getByRole("button", { name: "Submit setup" }));
+		await waitFor(() => expect(onCreateProject).toHaveBeenCalledWith(expect.objectContaining({ path: "/repo/project", asWorkspace: false })));
+	});
+
+	it.each([true, false])("redirects a single Git checkout to project import in web mode (origin=%s)", async (hasOrigin) => {
+		const user = userEvent.setup();
+		const onCreateProject = vi.fn().mockResolvedValue(undefined);
+		hostMocks.bGet.mockResolvedValue({ data: { path: "/repo/project", parent: "/repo", entries: [], truncated: false } });
+		apiMocks.POST
+			.mockResolvedValueOnce({ data: {
+				...projectValidation("/repo/project", {
+					isValid: hasOrigin,
+					blockingErrors: hasOrigin ? [] : ["WORKSPACE_CHILD_REPO_REQUIRED"],
+					nextStep: hasOrigin ? "choose_import_kind" : "error",
+					root: { hasOrigin },
+				}),
+				importKind: "workspace",
+			} })
+			.mockResolvedValueOnce({ data: projectValidation("/repo/project", {
+				root: { hasOrigin, requiredActions: hasOrigin ? [] : ["create_remote_repository"] },
+				nextStep: hasOrigin ? "continue" : "prepare_git",
+			}) });
+		renderWebChooseFlow({ onCreateProject });
+		await openSource(user, "Open a workspace");
+		await user.click(await screen.findByRole("button", { name: "Use this folder" }));
+		expect(await screen.findByTestId("agent-sheet")).toHaveAttribute("data-kind", "single_repo");
+		expect(screen.queryByRole("dialog", { name: "Import workspace" })).not.toBeInTheDocument();
+		expect(apiMocks.POST).toHaveBeenNthCalledWith(2, "/api/v1/imports/validate", { body: { importKind: "project", path: "/repo/project" } });
+		await user.click(screen.getByRole("button", { name: "Submit setup" }));
+		await waitFor(() => expect(onCreateProject).toHaveBeenCalledWith(expect.objectContaining({ path: "/repo/project", asWorkspace: false })));
+	});
+
+	it("keeps an explicit multi-repo workspace available in web mode", async () => {
+		const user = userEvent.setup();
+		hostMocks.bGet.mockResolvedValue({ data: { path: "/repo/workspace", parent: "/repo", entries: [], truncated: false } });
+		apiMocks.POST.mockResolvedValueOnce({ data: {
+			...projectValidation("/repo/workspace", {
+				root: { hasOrigin: false },
+				childRepos: [{
+					repoPath: "/repo/workspace/app", isRepo: true, hasCommit: true, hasOrigin: true,
+					isEmptyFolder: false, needsGitInit: false, requiredActions: [], blockingErrors: [],
+				}],
+			}),
+			importKind: "workspace",
+		} });
+		renderWebChooseFlow();
+		await openSource(user, "Open a workspace");
+		await user.click(await screen.findByRole("button", { name: "Use this folder" }));
+		expect(await screen.findByRole("dialog", { name: "Import workspace" })).toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "Continue" }));
+		expect(await screen.findByTestId("agent-sheet")).toHaveAttribute("data-kind", "workspace");
+	});
+
+	it("opens the daemon folder picker for a local web clone destination", async () => {
+		const user = userEvent.setup();
+		hostMocks.bGet.mockResolvedValue({ data: { path: "/repo/clones", parent: "/repo", entries: [], truncated: false } });
+		renderWebChooseFlow();
+		await openSource(user, "Clone a repo");
+		await user.click(await screen.findByRole("button", { name: "Choose clone destination" }));
+		await user.click(await screen.findByRole("button", { name: "Use this folder" }));
+		await waitFor(() => expect(screen.getByTestId("clone-dialog")).toHaveAttribute("data-destination", "/repo/clones"));
+		expect(bridgeMocks.chooseDirectory).not.toHaveBeenCalled();
 	});
 
 	it("keeps workspace import available when the parent repository has no remote", async () => {

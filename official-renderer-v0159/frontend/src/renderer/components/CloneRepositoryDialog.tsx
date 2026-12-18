@@ -214,7 +214,7 @@ export default function CloneRepositoryDialog({
 	}, [activity]);
 
 	const chooseDestination = async () => {
-		if (remote) {
+		if (remote || onChooseRemoteDestination) {
 			onChooseRemoteDestination?.();
 			return;
 		}

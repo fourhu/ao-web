@@ -96,7 +96,6 @@ export type CloneProjectInput = Pick<CloneRepositorySelection, "remoteUrl" | "de
 	ProjectAgentDefaults & CreateProjectSetup;
 
 const LAST_CLONE_DESTINATION_KEY = "ao.clone.lastDestinationParent";
-const isAoWeb = import.meta.env.VITE_AO_WEB === "1";
 const LAST_IMPORT_REMOTE_URL_KEY = "ao.import.lastRemoteUrl";
 const GIT_PREPARATION_ACTIONS = ["git_init", "git_commit", "create_remote_repository", "set_remote"] as const;
 const GIT_ACTION_LABELS: Record<string, string> = {
@@ -204,6 +203,7 @@ export function CreateProjectFlow({
 	sourceSignal?: { source: ProjectSource | "cloud"; nonce: number } | null;
 }) {
 	const { t } = useTranslation();
+	const isAoWeb = import.meta.env.VITE_AO_WEB === "1";
 	const resolvedIdleLabel = idleLabel ?? t("createProject.newProject");
 	const [error, setError] = useState<string | null>(null);
 	const [activeView, dispatchView] = useReducer(createProjectViewReducer, initialOpen ? "source" : null);
@@ -345,11 +345,11 @@ export function CreateProjectFlow({
 		void chooseDirectory(source === "workspace" ? "workspace" : "single_repo", presetPath ?? undefined);
 	};
 
-	const selectValidatedProject = (validation: ImportValidationResult, path = validation.root.repoPath) => {
+	const selectValidatedProject = (validation: ImportValidationResult) => {
 		if (isAoWeb && !hostId && !validation.root.hasCommit) {
 			setRepositorySetup(validation.root.isRepo ? "PROJECT_UNBORN" : "NOT_A_GIT_REPO");
 		}
-		setSelectedPath(path);
+		setSelectedPath(validation.root.repoPath);
 	};
 
 	const chooseDirectory = async (kind: ProjectKind, presetPath?: string, preserveCurrentDialog = false) => {
@@ -415,7 +415,7 @@ export function CreateProjectFlow({
 					openProjectStep("blocked");
 					return;
 				}
-				if (validation.nextStep === "choose_import_kind") {
+				if (validation.nextStep === "choose_import_kind" && !(isAoWeb && !hostId && validation.root.isRepo)) {
 					openProjectStep("blocked");
 					return;
 				}
@@ -431,13 +431,13 @@ export function CreateProjectFlow({
 					setModePickerOpen(false);
 					transitionFromFolder(() => {
 						applyProjectValidation();
-						selectValidatedProject(validation, path);
+						selectValidatedProject(validation);
 					});
 					return;
 				}
 				setModePickerOpen(false);
 				setFolderPickerOpen(false);
-				selectValidatedProject(validation, path);
+				selectValidatedProject(validation);
 				return;
 			}
 			if (path && kind === "workspace") {
@@ -447,6 +447,13 @@ export function CreateProjectFlow({
 						(hostId || isAoWeb) ? Promise.resolve(null) : aoBridge.app.scanImportFolder({ path, mode: "workspace" }),
 						(hostId || isAoWeb) ? Promise.resolve(undefined) : aoBridge.app.checkAncestorRepo(path).catch(() => undefined),
 					]);
+					// A workspace selection can point to an ordinary Git checkout.
+					// Route that checkout through project validation and registration.
+					if (isAoWeb && !hostId && validation.root.isRepo &&
+						(validation.root.hasOrigin || !validation.childRepos?.length)) {
+						await chooseDirectory("single_repo", validation.root.repoPath);
+						return;
+					}
 					const resolvedScan: ImportFolderScan = scan ?? { path: validation.root.repoPath, repos: [] };
 					setValidationScan(resolvedScan);
 					setRepositorySetupWarning(ancestorWarning ?? resolvedScan.setupWarning ?? null);
@@ -910,7 +917,7 @@ export function CreateProjectFlow({
 								setCloneDialogOpen(false);
 							} : undefined}
 							remote={Boolean(hostId)}
-							onChooseRemoteDestination={() => setRemoteBrowse({ kind: "clone_destination" })}
+							onChooseRemoteDestination={hostId || isAoWeb ? () => setRemoteBrowse({ kind: "clone_destination" }) : undefined}
 							disabled={isBusy}
 							cloning={cloneActivity === "cloning"}
 							error={error}

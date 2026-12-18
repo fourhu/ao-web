@@ -49,3 +49,36 @@ it("never calls a disconnected host or selects cached folders", async () => {
 	expect(get).not.toHaveBeenCalled();
 	expect(onChoose).not.toHaveBeenCalled();
 });
+
+it("validates the typed folder before selecting it instead of the displayed parent", async () => {
+	const get = vi.fn()
+		.mockResolvedValueOnce({ data: { path: "/code", parent: "/", entries: [], truncated: false } })
+		.mockResolvedValueOnce({ data: { path: "/code/project", parent: "/code", entries: [], truncated: false } });
+	gets.set(undefined, get);
+	const onChoose = vi.fn();
+	render(<QueryClientProvider client={new QueryClient()}><RemoteDirectoryPicker connected initialPath="/code" onChoose={onChoose} onClose={vi.fn()} /></QueryClientProvider>);
+	const user = userEvent.setup();
+	const path = screen.getByRole("textbox", { name: "Folder path on host" });
+	await user.clear(path);
+	await user.type(path, "/code/project");
+	await user.click(screen.getByRole("button", { name: "Use this folder" }));
+	await waitFor(() => expect(onChoose).toHaveBeenCalledExactlyOnceWith("/code/project"));
+	expect(get).toHaveBeenLastCalledWith("/api/v1/fs/dirs", { params: { query: { path: "/code/project" } }, signal: expect.any(AbortSignal) });
+});
+
+it("keeps the picker open when a typed folder is invalid", async () => {
+	const get = vi.fn()
+		.mockResolvedValueOnce({ data: { path: "/code", parent: "/", entries: [], truncated: false } })
+		.mockResolvedValueOnce({ error: { message: "Folder does not exist" } });
+	gets.set(undefined, get);
+	const onChoose = vi.fn();
+	render(<QueryClientProvider client={new QueryClient()}><RemoteDirectoryPicker connected initialPath="/code" onChoose={onChoose} onClose={vi.fn()} /></QueryClientProvider>);
+	const user = userEvent.setup();
+	const path = screen.getByRole("textbox", { name: "Folder path on host" });
+	await user.clear(path);
+	await user.type(path, "/code/missing");
+	await user.click(screen.getByRole("button", { name: "Use this folder" }));
+	expect(await screen.findByRole("alert")).toBeInTheDocument();
+	expect(onChoose).not.toHaveBeenCalled();
+	expect(screen.getByRole("button", { name: "Use this folder" })).toBeDisabled();
+});

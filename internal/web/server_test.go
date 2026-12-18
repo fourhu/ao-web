@@ -251,6 +251,78 @@ func TestDirectoryImportRequiresSessionAndTrustedOrigin(t *testing.T) {
 	}
 }
 
+func TestLocalProjectAndSessionActionsAreProxied(t *testing.T) {
+	var calls int
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusOK)
+	})
+	cookie := login(t, srv)
+	const origin = "http://127.0.0.1:8080"
+	for _, tc := range []struct {
+		method, path, body, origin string
+		authenticated              bool
+		want                       int
+	}{
+		{"POST", "/api/v1/sessions/s1/resume-agent", "", origin, false, http.StatusUnauthorized},
+		{"POST", "/api/v1/sessions/s1/resume-agent", "", "https://elsewhere.example", true, http.StatusForbidden},
+		{"POST", "/api/v1/sessions/s1/resume-agent", "", origin, true, http.StatusOK},
+		{"GET", "/api/v1/sessions/s1/resume-agent", "", origin, true, http.StatusNotFound},
+		{"POST", "/api/v1/sessions/s1/resume-agent/extra", "", origin, true, http.StatusNotFound},
+		{"POST", "/api/v1/sessions", `{"harness":"pi"}`, origin, true, http.StatusOK},
+		{"POST", "/api/v1/sessions", `{"harness":"codex"}`, origin, true, http.StatusForbidden},
+		{"POST", "/api/v1/orchestrators", `{"harness":"codex"}`, origin, true, http.StatusForbidden},
+		{"POST", "/api/v1/sessions/s1/restore", "", origin, true, http.StatusOK},
+		{"POST", "/api/v1/sessions/s1/exit-agent", "", origin, true, http.StatusOK},
+		{"POST", "/api/v1/sessions/s1/kill", "", origin, true, http.StatusOK},
+		{"POST", "/api/v1/sessions/s1/fork", "", origin, true, http.StatusOK},
+		{"POST", "/api/v1/sessions/s1/interface-transition", "", origin, true, http.StatusOK},
+		{"DELETE", "/api/v1/sessions/s1/interface-transition", "", origin, true, http.StatusOK},
+		{"POST", "/api/v1/sessions/s1/pin", "", origin, true, http.StatusOK},
+		{"DELETE", "/api/v1/sessions/s1/pin", "", origin, true, http.StatusOK},
+		{"PATCH", "/api/v1/sessions/s1", "", origin, true, http.StatusOK},
+		{"DELETE", "/api/v1/sessions/s1", "", origin, true, http.StatusOK},
+		{"POST", "/api/v1/projects/clone/check", "", origin, true, http.StatusOK},
+		{"POST", "/api/v1/projects/clone/prepare", "", origin, true, http.StatusOK},
+		{"POST", "/api/v1/projects/clone/prepare/stream", "", origin, true, http.StatusOK},
+		{"POST", "/api/v1/projects/clone/cleanup", "", origin, true, http.StatusOK},
+		{"POST", "/api/v1/projects/p1/tasks/prepare", "", origin, true, http.StatusOK},
+		{"PATCH", "/api/v1/projects/p1/permissions", "", origin, true, http.StatusOK},
+		{"DELETE", "/api/v1/projects/p1/permissions", "", origin, true, http.StatusOK},
+		{"DELETE", "/api/v1/projects/p1", "", origin, true, http.StatusOK},
+		{"GET", "/api/v1/sessions/s1/workspace/file", "", origin, true, http.StatusOK},
+		{"GET", "/api/v1/sessions/s1/workspace/file/revision", "", origin, true, http.StatusOK},
+		{"GET", "/api/v1/sessions/s1/workspace/file/blob", "", origin, true, http.StatusOK},
+		{"GET", "/api/v1/sessions/s1/workspace/search/content", "", origin, true, http.StatusOK},
+		{"PUT", "/api/v1/sessions/s1/workspace/file", "", origin, true, http.StatusOK},
+		{"POST", "/api/v1/sessions/s1/workspace/history/selection", "", origin, true, http.StatusOK},
+		{"GET", "/api/v1/sessions/s1/background-tasks/task/output", "", origin, true, http.StatusOK},
+		{"POST", "/api/v1/sessions/s1/background-tasks/task/stop", "", origin, true, http.StatusOK},
+		{"PATCH", "/api/v1/sessions/s1/conversation/settings", "", origin, true, http.StatusOK},
+		{"PATCH", "/api/v1/sessions/s1/conversation/config-options/model", "", origin, true, http.StatusOK},
+		{"POST", "/api/v1/sessions/s1/conversation/compact", "", origin, true, http.StatusOK},
+		{"POST", "/api/v1/sessions/s1/conversation/file-references/resolve", "", origin, true, http.StatusOK},
+		{"POST", "/api/cloud/v1/remote-hosts", "", origin, true, http.StatusNotFound},
+		{"POST", "/api/v1/sessions/s1/cloud", "", origin, true, http.StatusNotFound},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+		req.Host = "127.0.0.1:8080"
+		req.Header.Set("Origin", tc.origin)
+		if tc.authenticated {
+			req.AddCookie(cookie)
+		}
+		before := calls
+		rr := httptest.NewRecorder()
+		srv.ServeHTTP(rr, req)
+		if rr.Code != tc.want {
+			t.Errorf("%s %s got %d, want %d", tc.method, tc.path, rr.Code, tc.want)
+		}
+		if forwarded := calls > before; forwarded != (tc.want == http.StatusOK) {
+			t.Errorf("%s %s forwarded=%v, want %v", tc.method, tc.path, forwarded, tc.want == http.StatusOK)
+		}
+	}
+}
+
 func TestAgentReadinessEnsureIsExplicitlyWhitelisted(t *testing.T) {
 	var calls int
 	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {

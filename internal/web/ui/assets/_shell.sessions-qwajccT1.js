@@ -1,0 +1,1 @@
+import{yf as e}from"./label-f7XsSW-w.js";import{Wn as t}from"./index-BDteI7je.js";var n=e();function r(){return(0,n.jsx)(t,{})}export{r as component};
