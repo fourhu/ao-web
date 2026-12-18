@@ -283,6 +283,27 @@ describe("defaultProjectAgents", () => {
 		}
 	});
 
+	it("uses independently configured Web role agents", () => {
+		vi.stubEnv("VITE_AO_WEB", "1");
+		const elements = Object.entries({ worker: "opencode", orchestrator: "codex", reviewer: "pi" }).map(([role, agent]) => {
+			const meta = document.createElement("meta");
+			meta.name = `ao-web-${role}-agent`;
+			meta.content = agent;
+			document.head.append(meta);
+			return meta;
+		});
+		try {
+			expect(defaultProjectAgents([])).toEqual({
+				workerAgent: "opencode",
+				orchestratorAgent: "codex",
+				reviewerAgent: "pi",
+			});
+		} finally {
+			for (const meta of elements) meta.remove();
+			vi.unstubAllEnvs();
+		}
+	});
+
 	it("starts every role on the most preferred agent", () => {
 		expect(defaultProjectAgents([agent("claude-code", "not_installed"), agent("codex")])).toEqual({
 			workerAgent: "codex",

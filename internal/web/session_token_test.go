@@ -76,7 +76,7 @@ func TestLoadConfigOrchestratorDefaults(t *testing.T) {
 	t.Setenv("AO_WEB_ORCHESTRATOR_EFFORT", "high")
 	t.Setenv("AO_WEB_ORCHESTRATOR_AGENT", "codex")
 	cfg, err := LoadConfigFromEnv()
-	if err != nil || cfg.DefaultOrchestrator != (OrchestratorDefaults{Agent: "codex", Model: "gpt-5.4", Effort: "high"}) {
+	if err != nil || cfg.DefaultOrchestrator != (RoleDefaults{Agent: "codex", Model: "gpt-5.4", Effort: "high"}) {
 		t.Fatalf("unexpected config %+v, err %v", cfg.DefaultOrchestrator, err)
 	}
 	t.Setenv("AO_WEB_ORCHESTRATOR_AGENT", "")
@@ -87,6 +87,29 @@ func TestLoadConfigOrchestratorDefaults(t *testing.T) {
 	t.Setenv("AO_WEB_ORCHESTRATOR_AGENT", "cursor")
 	if _, err = LoadConfigFromEnv(); err == nil {
 		t.Fatal("unsupported orchestrator should be rejected")
+	}
+}
+
+func TestLoadConfigWorkerAndReviewerDefaults(t *testing.T) {
+	t.Setenv("AO_WEB_LOGIN_TOKEN", "unit-test-login")
+	t.Setenv("AO_WEB_DEFAULT_AGENT", "codex")
+	t.Setenv("AO_WEB_WORKER_AGENT", "pi")
+	t.Setenv("AO_WEB_WORKER_MODEL", "worker-model")
+	t.Setenv("AO_WEB_WORKER_EFFORT", "medium")
+	t.Setenv("AO_WEB_REVIEWER_AGENT", "")
+	t.Setenv("AO_WEB_REVIEWER_MODEL", "review-model")
+	t.Setenv("AO_WEB_REVIEWER_EFFORT", "high")
+	cfg, err := LoadConfigFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DefaultWorker != (RoleDefaults{Agent: "pi", Model: "worker-model", Effort: "medium"}) ||
+		cfg.DefaultReviewer != (RoleDefaults{Agent: "codex", Model: "review-model", Effort: "high"}) {
+		t.Fatalf("unexpected role defaults: worker=%+v reviewer=%+v", cfg.DefaultWorker, cfg.DefaultReviewer)
+	}
+	t.Setenv("AO_WEB_REVIEWER_AGENT", "cursor")
+	if _, err = LoadConfigFromEnv(); err == nil {
+		t.Fatal("unsupported reviewer agent must be rejected")
 	}
 }
 

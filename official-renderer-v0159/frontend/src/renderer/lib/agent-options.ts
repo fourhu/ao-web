@@ -22,10 +22,10 @@ export function getWebDefaultAgent(): string | undefined {
 	return agent === "codex" || agent === "opencode" ? agent : "pi";
 }
 
-export function getWebDefaultOrchestratorAgent(): string | undefined {
+export function getWebDefaultRoleAgent(role: "worker" | "orchestrator" | "reviewer"): string | undefined {
 	if (import.meta.env.VITE_AO_WEB !== "1") return undefined;
 	const agent = typeof document !== "undefined"
-		? document.querySelector<HTMLMetaElement>('meta[name="ao-web-orchestrator-agent"]')?.content
+		? document.querySelector<HTMLMetaElement>(`meta[name="ao-web-${role}-agent"]`)?.content
 		: undefined;
 	return agent === "pi" || agent === "codex" || agent === "opencode" ? agent : getWebDefaultAgent();
 }
@@ -39,7 +39,8 @@ export function getWebCodexApprovalMode(agentId: string): ApprovalMode | undefin
 /** Web-only visibility filter; desktop builds retain the full upstream catalog. */
 export function isWebAgentVisible(agentId: string): boolean {
 	return import.meta.env.VITE_AO_WEB !== "1" || configuredWebAgents.has(agentId) ||
-		agentId === getWebDefaultAgent() || agentId === getWebDefaultOrchestratorAgent();
+		agentId === getWebDefaultAgent() || agentId === getWebDefaultRoleAgent("worker") ||
+		agentId === getWebDefaultRoleAgent("orchestrator") || agentId === getWebDefaultRoleAgent("reviewer");
 }
 
 export const AGENT_OPTIONS = ALL_AGENT_OPTIONS.filter(isWebAgentVisible);

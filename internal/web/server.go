@@ -37,8 +37,7 @@ func NewServer(cfg Config) (*Server, error) {
 	if err := validateCodexApprovalMode(cfg.CodexApprovalMode); err != nil {
 		return nil, err
 	}
-	cfg.DefaultOrchestrator, err = normalizeOrchestratorDefaults(defaultAgent, cfg.DefaultOrchestrator)
-	if err != nil {
+	if err := cfg.normalizeRoleDefaults(); err != nil {
 		return nil, err
 	}
 
@@ -178,9 +177,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/projects" {
-			body, err = s.withOrchestratorDefaults(body)
+			body, err = s.withProjectRoleDefaults(body)
 			if err != nil {
-				http.Error(w, "could not apply orchestrator defaults", http.StatusBadRequest)
+				http.Error(w, "could not apply project role defaults", http.StatusBadRequest)
 				return
 			}
 		}

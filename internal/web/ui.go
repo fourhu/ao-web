@@ -75,8 +75,14 @@ func serveUI(w http.ResponseWriter, r *http.Request, cfg Config) bool {
 		if cfg.CodexApprovalMode != "" {
 			meta += `<meta name="ao-web-codex-approval-mode" content="` + html.EscapeString(cfg.CodexApprovalMode) + `">`
 		}
-		if cfg.DefaultOrchestrator.Agent != "" {
-			meta += `<meta name="ao-web-orchestrator-agent" content="` + html.EscapeString(cfg.DefaultOrchestrator.Agent) + `">`
+		for _, item := range []struct{ role, agent string }{
+			{"worker", cfg.DefaultWorker.Agent},
+			{"orchestrator", cfg.DefaultOrchestrator.Agent},
+			{"reviewer", cfg.DefaultReviewer.Agent},
+		} {
+			if item.agent != "" {
+				meta += `<meta name="ao-web-` + item.role + `-agent" content="` + html.EscapeString(item.agent) + `">`
+			}
 		}
 		data = bytes.Replace(data, []byte("<head>"), []byte(meta), 1)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

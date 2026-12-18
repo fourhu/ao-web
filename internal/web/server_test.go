@@ -90,7 +90,9 @@ func TestAuthenticatedUIReceivesRuntimeDefaultAgent(t *testing.T) {
 		cfg := srv.cfg
 		cfg.DefaultAgent = agent
 		cfg.CodexApprovalMode = "auto"
-		cfg.DefaultOrchestrator = OrchestratorDefaults{Agent: "codex", Model: "gpt-5.4", Effort: "high"}
+		cfg.DefaultOrchestrator = RoleDefaults{Agent: "codex", Model: "gpt-5.4", Effort: "high"}
+		cfg.DefaultWorker = RoleDefaults{Agent: "pi"}
+		cfg.DefaultReviewer = RoleDefaults{Agent: "opencode"}
 		configured, err := NewServer(cfg)
 		if err != nil {
 			t.Fatal(err)
@@ -110,6 +112,10 @@ func TestAuthenticatedUIReceivesRuntimeDefaultAgent(t *testing.T) {
 			}
 			if !strings.Contains(rr.Body.String(), `<meta name="ao-web-orchestrator-agent" content="codex">`) {
 				t.Fatal("index is missing the runtime orchestrator agent")
+			}
+			if !strings.Contains(rr.Body.String(), `<meta name="ao-web-worker-agent" content="pi">`) ||
+				!strings.Contains(rr.Body.String(), `<meta name="ao-web-reviewer-agent" content="opencode">`) {
+				t.Fatal("index is missing worker or reviewer default")
 			}
 			if rr.Header().Get("Cache-Control") != "no-store" || rr.Header().Get("Content-Security-Policy") == "" {
 				t.Fatal("index must retain CSP and no-store")

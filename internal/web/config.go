@@ -21,7 +21,9 @@ type Config struct {
 	CookieName          string
 	DefaultAgent        string
 	CodexApprovalMode   string
-	DefaultOrchestrator OrchestratorDefaults
+	DefaultWorker       RoleDefaults
+	DefaultOrchestrator RoleDefaults
+	DefaultReviewer     RoleDefaults
 }
 
 func LoadConfigFromEnv() (Config, error) {
@@ -31,14 +33,6 @@ func LoadConfigFromEnv() (Config, error) {
 	}
 	codexApprovalMode := os.Getenv("AO_WEB_CODEX_APPROVAL_MODE")
 	if err := validateCodexApprovalMode(codexApprovalMode); err != nil {
-		return Config{}, err
-	}
-	orchestrator, err := normalizeOrchestratorDefaults(defaultAgent, OrchestratorDefaults{
-		Agent:  os.Getenv("AO_WEB_ORCHESTRATOR_AGENT"),
-		Model:  os.Getenv("AO_WEB_ORCHESTRATOR_MODEL"),
-		Effort: os.Getenv("AO_WEB_ORCHESTRATOR_EFFORT"),
-	})
-	if err != nil {
 		return Config{}, err
 	}
 	listen := getenvDefault("AO_WEB_LISTEN", "127.0.0.1:8080")
@@ -93,7 +87,7 @@ func LoadConfigFromEnv() (Config, error) {
 		ttl = d
 	}
 
-	return Config{
+	cfg := Config{
 		ListenAddr:          listen,
 		AOBaseURL:           aoURL,
 		PublicURL:           publicURL,
@@ -104,8 +98,41 @@ func LoadConfigFromEnv() (Config, error) {
 		CookieName:          "ao_web_session",
 		DefaultAgent:        defaultAgent,
 		CodexApprovalMode:   codexApprovalMode,
-		DefaultOrchestrator: orchestrator,
-	}, nil
+		DefaultWorker:       readRoleDefaults("WORKER"),
+		DefaultOrchestrator: readRoleDefaults("ORCHESTRATOR"),
+		DefaultReviewer:     readRoleDefaults("REVIEWER"),
+	}
+	if err := cfg.normalizeRoleDefaults(); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
+
+func readRoleDefaults(role string) RoleDefaults {
+	prefix := "AO_WEB_" + role + "_"
+	return RoleDefaults{
+		Agent:  os.Getenv(prefix + "AGENT"),
+		Model:  os.Getenv(prefix + "MODEL"),
+		Effort: os.Getenv(prefix + "EFFORT"),
+	}
+}
+
+func (cfg *Config) normalizeRoleDefaults() error {
+	for _, item := range []struct {
+		name     string
+		defaults *RoleDefaults
+	}{
+		{"worker", &cfg.DefaultWorker},
+		{"orchestrator", &cfg.DefaultOrchestrator},
+		{"reviewer", &cfg.DefaultReviewer},
+	} {
+		normalized, err := normalizeRoleDefaults(cfg.DefaultAgent, item.name, *item.defaults)
+		if err != nil {
+			return err
+		}
+		*item.defaults = normalized
+	}
+	return nil
 }
 
 func validateCodexApprovalMode(mode string) error {

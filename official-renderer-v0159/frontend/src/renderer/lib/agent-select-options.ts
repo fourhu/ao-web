@@ -1,4 +1,4 @@
-import { AGENT_OPTIONS, getWebDefaultAgent, getWebDefaultOrchestratorAgent, isWebAgentVisible } from "./agent-options";
+import { AGENT_OPTIONS, getWebDefaultAgent, getWebDefaultRoleAgent, isWebAgentVisible } from "./agent-options";
 import { defaultReviewerHarness } from "./reviewer-harnesses";
 
 export type AgentInfo = {
@@ -131,7 +131,11 @@ export function preferredAgentNeedsChecks(agents: readonly AgentInfo[]): boolean
 export function defaultProjectAgents(agents: readonly AgentInfo[]): ProjectAgentDefaults {
 	const configured = getWebDefaultAgent();
 	if (configured) {
-		return { workerAgent: configured, orchestratorAgent: getWebDefaultOrchestratorAgent() ?? configured, reviewerAgent: configured };
+		return {
+			workerAgent: getWebDefaultRoleAgent("worker") ?? configured,
+			orchestratorAgent: getWebDefaultRoleAgent("orchestrator") ?? configured,
+			reviewerAgent: getWebDefaultRoleAgent("reviewer") ?? configured,
+		};
 	}
 	const ranked = preferredAgentList(agents).filter(isWebAgentVisible);
 	const fallback = isWebAgentVisible(FALLBACK_PROJECT_AGENT) ? FALLBACK_PROJECT_AGENT : AGENT_OPTIONS.find(isWebAgentVisible) ?? "pi";

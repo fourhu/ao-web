@@ -1,0 +1,1 @@
+import{B as e}from"./index-Brl2asJT.js";var t=e;export{t as errorComponent};

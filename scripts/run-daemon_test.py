@@ -77,7 +77,13 @@ else:
               "codexApprovalMode": os.getenv("AO_WEB_CODEX_APPROVAL_MODE"),
               "orchestratorAgent": os.getenv("AO_WEB_ORCHESTRATOR_AGENT"),
               "orchestratorModel": os.getenv("AO_WEB_ORCHESTRATOR_MODEL"),
-              "orchestratorEffort": os.getenv("AO_WEB_ORCHESTRATOR_EFFORT")}
+              "orchestratorEffort": os.getenv("AO_WEB_ORCHESTRATOR_EFFORT"),
+              "workerAgent": os.getenv("AO_WEB_WORKER_AGENT"),
+              "workerModel": os.getenv("AO_WEB_WORKER_MODEL"),
+              "workerEffort": os.getenv("AO_WEB_WORKER_EFFORT"),
+              "reviewerAgent": os.getenv("AO_WEB_REVIEWER_AGENT"),
+              "reviewerModel": os.getenv("AO_WEB_REVIEWER_MODEL"),
+              "reviewerEffort": os.getenv("AO_WEB_REVIEWER_EFFORT")}
 
 def stop(signum, frame):
     (state / (tool + ".stopped")).touch()
@@ -121,6 +127,12 @@ class ForegroundTest(unittest.TestCase):
             "AO_WEB_ORCHESTRATOR_AGENT": "",
             "AO_WEB_ORCHESTRATOR_MODEL": "",
             "AO_WEB_ORCHESTRATOR_EFFORT": "",
+            "AO_WEB_WORKER_AGENT": "",
+            "AO_WEB_WORKER_MODEL": "",
+            "AO_WEB_WORKER_EFFORT": "",
+            "AO_WEB_REVIEWER_AGENT": "",
+            "AO_WEB_REVIEWER_MODEL": "",
+            "AO_WEB_REVIEWER_EFFORT": "",
             "PI_CODING_AGENT_DIR": str(self.state / "pi-agent"),
         }
         self.trust_extension = self.state / "pi-agent" / "extensions" / "ao-web-project-trust.ts"
@@ -199,6 +211,19 @@ class ForegroundTest(unittest.TestCase):
         process = self.launch("--foreground", "--orchestrator-agent", "cursor")
         self.assertNotEqual(process.wait(timeout=5), 0)
         self.assertFalse((self.state / "ao.json").exists())
+
+    def test_foreground_independent_worker_and_reviewer_defaults(self):
+        self.launch("--foreground", "--agent", "codex",
+                    "--worker-agent", "pi", "--worker-model", "provider/worker", "--worker-effort=medium",
+                    "--reviewer-agent=opencode", "--reviewer-model", "provider/reviewer", "--reviewer-effort", "low")
+        web = self.wait_for_marker("ao-web.json")
+        self.assertEqual(web["defaultAgent"], "codex")
+        self.assertEqual(web["workerAgent"], "pi")
+        self.assertEqual(web["workerModel"], "provider/worker")
+        self.assertEqual(web["workerEffort"], "medium")
+        self.assertEqual(web["reviewerAgent"], "opencode")
+        self.assertEqual(web["reviewerModel"], "provider/reviewer")
+        self.assertEqual(web["reviewerEffort"], "low")
 
     def test_foreground_codex_approval_options(self):
         for flag, expected in [("--approve-for-me", "auto"), ("--ask-for-approval", "accept-edits"), ("--full-access", "default")]:

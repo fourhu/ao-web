@@ -18,6 +18,8 @@ usage() {
 Usage: bash scripts/run-daemon.sh --foreground [--port PORT] [--web-port PORT] [--agent AGENT] [--pi-approve]
        [--approve-for-me | --ask-for-approval | --full-access]
        [--orchestrator-agent AGENT] [--orchestrator-model MODEL] [--orchestrator-effort EFFORT]
+       [--worker-agent AGENT] [--worker-model MODEL] [--worker-effort EFFORT]
+       [--reviewer-agent AGENT] [--reviewer-model MODEL] [--reviewer-effort EFFORT]
        bash scripts/run-daemon.sh serve [--agent AGENT] [--pi-approve] [AO serve options]
 
 --foreground starts AO and ao-web together. Ctrl+C stops both.
@@ -27,6 +29,8 @@ Usage: bash scripts/run-daemon.sh --foreground [--port PORT] [--web-port PORT] [
 --orchestrator-agent sets the default orchestrator for new projects (inherits --agent).
 --orchestrator-model sets its default model.
 --orchestrator-effort sets its default reasoning effort.
+--worker-agent, --worker-model and --worker-effort set the worker defaults.
+--reviewer-agent, --reviewer-model and --reviewer-effort set the reviewer defaults.
 --pi-approve automatically trusts project resources in AO-launched Pi sessions.
 --approve-for-me uses Codex automatic approval review for new Web sessions.
 --ask-for-approval uses Codex workspace sandbox with manual approval.
@@ -47,6 +51,13 @@ configure_default_agent() {
   esac
   export AO_AGENT="$agent"
   export AO_WEB_DEFAULT_AGENT="$agent"
+}
+
+set_role_default() {
+  local option="$1" value="$2" key
+  [[ -n "$value" ]] || die "$option requires a value."
+  key=$(printf '%s' "${option#--}" | tr '[:lower:]-' '[:upper:]_')
+  export "AO_WEB_$key=$value"
 }
 
 configure_pi_auto_trust() {
@@ -128,7 +139,7 @@ wait_for_ao() {
 
 run_foreground() {
   local ao_port="${AO_PORT:-3001}" web_port="" default_agent="" codex_approval="" root status
-  local orchestrator_agent="" orchestrator_model="" orchestrator_effort=""
+  local role_agent
   local stopped_re='"state"[[:space:]]*:[[:space:]]*"(stopped|stale)"'
   AO_PID=
   WEB_PID=
@@ -144,12 +155,13 @@ run_foreground() {
       --web-port=*) web_port="${1#*=}"; valid_port "$web_port" || die "--web-port requires a valid port." ;;
       --agent) [[ $# -ge 2 && -n "$2" ]] || die "--agent requires an agent."; default_agent="$2"; shift ;;
       --agent=*) default_agent="${1#*=}"; [[ -n "$default_agent" ]] || die "--agent requires an agent." ;;
-      --orchestrator-agent) [[ $# -ge 2 && -n "$2" ]] || die "--orchestrator-agent requires an agent."; orchestrator_agent="$2"; shift ;;
-      --orchestrator-agent=*) orchestrator_agent="${1#*=}"; [[ -n "$orchestrator_agent" ]] || die "--orchestrator-agent requires an agent." ;;
-      --orchestrator-model) [[ $# -ge 2 && -n "$2" ]] || die "--orchestrator-model requires a model."; orchestrator_model="$2"; shift ;;
-      --orchestrator-model=*) orchestrator_model="${1#*=}"; [[ -n "$orchestrator_model" ]] || die "--orchestrator-model requires a model." ;;
-      --orchestrator-effort) [[ $# -ge 2 && -n "$2" ]] || die "--orchestrator-effort requires an effort."; orchestrator_effort="$2"; shift ;;
-      --orchestrator-effort=*) orchestrator_effort="${1#*=}"; [[ -n "$orchestrator_effort" ]] || die "--orchestrator-effort requires an effort." ;;
+      --orchestrator-agent|--orchestrator-model|--orchestrator-effort|--worker-agent|--worker-model|--worker-effort|--reviewer-agent|--reviewer-model|--reviewer-effort)
+        [[ $# -ge 2 ]] || die "$1 requires a value."
+        set_role_default "$1" "$2"; shift
+        ;;
+      --orchestrator-agent=*|--orchestrator-model=*|--orchestrator-effort=*|--worker-agent=*|--worker-model=*|--worker-effort=*|--reviewer-agent=*|--reviewer-model=*|--reviewer-effort=*)
+        set_role_default "${1%%=*}" "${1#*=}"
+        ;;
       --pi-approve) export AO_WEB_PI_AUTO_APPROVE=1 ;;
       --approve-for-me|--ask-for-approval|--full-access)
         [[ -z "$codex_approval" ]] || die "Choose only one Codex approval option."
@@ -167,13 +179,12 @@ run_foreground() {
 
   valid_port "$ao_port" || die "Invalid AO port: $ao_port"
   configure_default_agent "$default_agent"
-  export AO_WEB_ORCHESTRATOR_AGENT="${orchestrator_agent:-${AO_WEB_ORCHESTRATOR_AGENT:-}}"
-  export AO_WEB_ORCHESTRATOR_MODEL="${orchestrator_model:-${AO_WEB_ORCHESTRATOR_MODEL:-}}"
-  export AO_WEB_ORCHESTRATOR_EFFORT="${orchestrator_effort:-${AO_WEB_ORCHESTRATOR_EFFORT:-}}"
-  case "$AO_WEB_ORCHESTRATOR_AGENT" in
-    ""|pi|codex|opencode) ;;
-    *) die "Invalid orchestrator agent: $AO_WEB_ORCHESTRATOR_AGENT (expected pi, codex or opencode)." ;;
-  esac
+  for role_agent in "${AO_WEB_WORKER_AGENT:-}" "${AO_WEB_ORCHESTRATOR_AGENT:-}" "${AO_WEB_REVIEWER_AGENT:-}"; do
+    case "$role_agent" in
+      ""|pi|codex|opencode) ;;
+      *) die "Invalid project role agent: $role_agent (expected pi, codex or opencode)." ;;
+    esac
+  done
   export AO_WEB_CODEX_APPROVAL_MODE="${codex_approval:-${AO_WEB_CODEX_APPROVAL_MODE:-}}"
   case "$AO_WEB_CODEX_APPROVAL_MODE" in
     ""|auto|accept-edits|default) ;;
