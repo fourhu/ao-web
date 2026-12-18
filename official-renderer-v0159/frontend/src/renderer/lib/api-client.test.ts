@@ -27,6 +27,34 @@ vi.mock("./sentry", () => ({
 const captureMock = vi.mocked(captureRendererEvent);
 const sentryCaptureMock = vi.mocked(captureApiErrorToSentry);
 
+describe("AO Web API origin", () => {
+	it("uses the current page origin for REST and event streams after daemon status changes", async () => {
+		vi.stubEnv("VITE_AO_WEB", "1");
+		vi.resetModules();
+		try {
+			const client = await import("./api-client");
+			const origin = window.location.origin;
+			const urls: string[] = [];
+			vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+				urls.push(input instanceof Request ? input.url : input.toString());
+				return new Response(JSON.stringify({ projects: [] }), {
+					status: 200, headers: { "Content-Type": "application/json" },
+				});
+			});
+			expect(client.getApiBaseUrl()).toBe(origin);
+			client.setApiBaseUrl("http://127.0.0.1:3001");
+			expect(client.getApiBaseUrl()).toBe(origin);
+			expect(client.eventStreamBaseUrl(client.getApiBaseUrl(), true)).toBe(origin);
+			expect((await client.apiClient.GET("/api/v1/projects")).error).toBeUndefined();
+			expect(urls).toEqual([`${origin}/api/v1/projects`]);
+		} finally {
+			vi.restoreAllMocks();
+			vi.unstubAllEnvs();
+			vi.resetModules();
+		}
+	});
+});
+
 describe("remote daemon reporting fetch", () => {
 	afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); });
 

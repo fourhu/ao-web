@@ -1,1 +1,0 @@
-import{B as e}from"./index-BnXtrtWw.js";var t=e;export{t as errorComponent};

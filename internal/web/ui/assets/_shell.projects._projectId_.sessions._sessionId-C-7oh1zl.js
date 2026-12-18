@@ -1,0 +1,1 @@
+import{B as e}from"./index-CjXSU_k8.js";var t=e;export{t as errorComponent};

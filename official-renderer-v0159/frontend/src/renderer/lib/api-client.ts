@@ -12,7 +12,12 @@ function devApiBaseUrl(): string {
 	return typeof window === "undefined" ? "http://127.0.0.1:3001" : window.location.origin;
 }
 
-const explicitApiBaseUrl = import.meta.env.VITE_AO_API_BASE_URL;
+// AO Web is served behind the BFF. The page origin includes the hostname,
+// protocol and port the browser used to reach the proxy.
+const webApiBaseUrl = import.meta.env.VITE_AO_WEB === "1" && typeof window !== "undefined"
+	? window.location.origin
+	: undefined;
+const explicitApiBaseUrl = webApiBaseUrl ?? import.meta.env.VITE_AO_API_BASE_URL;
 const initialApiBaseUrl = explicitApiBaseUrl ?? (import.meta.env.DEV ? devApiBaseUrl() : "http://127.0.0.1:3001");
 
 let runtimeApiBaseUrl: string | null = explicitApiBaseUrl ?? null;
@@ -41,6 +46,7 @@ let daemonServesIPv6Loopback = false;
 
 /** The base URL a daemon EventSource connects to; see eventStreamHostname. */
 export function eventStreamBaseUrl(baseUrl: string, ipv6Loopback = daemonServesIPv6Loopback): string {
+	if (webApiBaseUrl && baseUrl.replace(/\/+$/, "") === webApiBaseUrl) return webApiBaseUrl;
 	try {
 		const url = new URL(baseUrl);
 		if (!ipv6Loopback || url.hostname !== "127.0.0.1") return baseUrl.replace(/\/+$/, "");
@@ -68,7 +74,9 @@ export function subscribeApiBaseUrl(listener: () => void): () => void {
 }
 
 export function setApiBaseUrl(nextBaseUrl: string | null): void {
-	const normalized = (nextBaseUrl ?? explicitApiBaseUrl ?? null)?.replace(/\/+$/, "") ?? null;
+	// Desktop daemon status reports a loopback port. A browser must keep
+	// using the authenticated proxy even after the daemon becomes ready.
+	const normalized = (webApiBaseUrl ?? nextBaseUrl ?? explicitApiBaseUrl ?? null)?.replace(/\/+$/, "") ?? null;
 	if (normalized === runtimeApiBaseUrl) return;
 	runtimeApiBaseUrl = normalized;
 	baseUrlListeners.forEach((listener) => listener());
