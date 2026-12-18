@@ -95,6 +95,17 @@ it("persists and merges browser UI settings and keybindings without storing secr
 	expect(saved).not.toMatch(/token|secret|authorization/i);
 });
 
+it("replaces browser keybinding overrides so reset stays reset after reload", async () => {
+	const { aoBridge } = await import("./bridge");
+	const shortcut = { key: "k", ctrl: true, meta: false, shift: false, alt: false };
+	await aoBridge.keybindings.set({ "command-palette": [shortcut], "new-session": [shortcut] });
+	await aoBridge.keybindings.set({});
+	vi.resetModules();
+	const { aoBridge: reloaded } = await import("./bridge");
+	expect(await reloaded.keybindings.get()).toEqual({});
+	expect(window.localStorage.getItem("ao.web.keybindings.v1")).toBe("{}");
+});
+
 it("falls back safely when browser UI preference storage is malformed", async () => {
 	window.localStorage.setItem("ao.web.ui-settings.v1", "{");
 	window.localStorage.setItem("ao.web.keybindings.v1", "{");

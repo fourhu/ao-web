@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Fail closed when an ao-web wrapper is pointed at a paired mobile registry."""
 import json
+import os
 from pathlib import Path
 import sys
 
 
 def main() -> int:
-    data_dir = Path(sys.argv[1]).expanduser()
+    # Match Go filepath.Abs: normalize relative paths against cwd, but never
+    # perform shell-style tilde expansion.
+    data_dir = Path(os.path.abspath(sys.argv[1]))
     mobile_dir = data_dir / "mobile"
 
     def load_object(name: str):

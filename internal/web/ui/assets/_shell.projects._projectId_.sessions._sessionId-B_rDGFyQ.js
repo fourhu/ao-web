@@ -1,0 +1,1 @@
+import{B as e}from"./index-BmvmBYEc.js";var t=e;export{t as errorComponent};

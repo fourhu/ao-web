@@ -592,14 +592,26 @@ func TestLocalRouteAllowlistExactMethods(t *testing.T) {
 		{http.MethodPost, "/api/v1/shell-terminals/x/reopen", true},
 		{http.MethodPost, "/api/v1/shell-terminals/x/anything", false},
 		{http.MethodPost, "/api/v1/sessions/s/attachments", true},
+		{http.MethodPost, "/api/v1/attachment-uploads", true},
+		{http.MethodGet, "/api/v1/attachment-uploads", false},
 		{http.MethodPost, "/api/v1/imports/prepare-git", true},
 		{http.MethodGet, "/api/v1/imports/prepare-git", false},
 		{http.MethodGet, "/api/v1/sessions/s/attachments", false},
 		{http.MethodGet, "/api/v1/sessions/s/reviews", true},
 		{http.MethodPost, "/api/v1/sessions/s/reviews/trigger", true},
 		{http.MethodPost, "/api/v1/sessions/s/reviews/cancel", true},
+		{http.MethodPost, "/api/v1/sessions/s/reviews/switch", true},
+		{http.MethodPost, "/api/v1/sessions/s/reviews/kill", true},
+		{http.MethodPost, "/api/v1/sessions/s/reviews/restore", true},
+		{http.MethodPost, "/api/v1/sessions/s/reviews/comments/resolve", true},
 		{http.MethodPost, "/api/v1/sessions/s/reviews/submit", false},
+		{http.MethodPost, "/api/v1/sessions/s/reviews/rerequest", false},
 		{http.MethodPost, "/api/v1/sessions/s/conversation/side-chats", true},
+		{http.MethodGet, "/api/v1/sessions/s/conversation/side-chats/id", true},
+		{http.MethodGet, "/api/v1/sessions/s/conversation/side-chats/id/events", true},
+		{http.MethodGet, "/api/v1/sessions/s/conversation/side-chats/id/draft", true},
+		{http.MethodPatch, "/api/v1/sessions/s/conversation/side-chats/id/turns/t", true},
+		{http.MethodPost, "/api/v1/sessions/s/conversation/side-chats/id/turns/t", false},
 		{http.MethodPost, "/api/v1/sessions/s/conversation/side-chats/x/messages", true},
 		{http.MethodDelete, "/api/v1/sessions/s/conversation/side-chats/x", true},
 		{http.MethodPost, "/api/v1/notifications/read-all", true},
@@ -617,6 +629,88 @@ func TestLocalRouteAllowlistExactMethods(t *testing.T) {
 				t.Fatalf("allowedPathAndMethod = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestReviewAttachmentAndSideChatRoutesProxyOnlyExactMethods(t *testing.T) {
+	var got []string
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Method+" "+r.URL.Path)
+		if r.Method == http.MethodGet {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+	})
+	cookie := login(t, srv)
+	allowed := []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/attachment-uploads"},
+		{http.MethodGet, "/api/v1/sessions/s/conversation/side-chats/side"},
+		{http.MethodGet, "/api/v1/sessions/s/conversation/side-chats/side/events"},
+		{http.MethodGet, "/api/v1/sessions/s/conversation/side-chats/side/draft"},
+		{http.MethodPatch, "/api/v1/sessions/s/conversation/side-chats/side/turns/turn"},
+		{http.MethodPost, "/api/v1/sessions/s/reviews/switch"},
+		{http.MethodPost, "/api/v1/sessions/s/reviews/kill"},
+		{http.MethodPost, "/api/v1/sessions/s/reviews/comments/resolve"},
+	}
+	for _, tc := range allowed {
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(`{"sample":true}`))
+		req.Host = "127.0.0.1:8080"
+		if isUnsafeMethod(tc.method) {
+			req.Header.Set("Origin", "http://127.0.0.1:8080")
+		}
+		req.AddCookie(cookie)
+		rr := httptest.NewRecorder()
+		srv.ServeHTTP(rr, req)
+		want := http.StatusAccepted
+		if tc.method == http.MethodGet {
+			want = http.StatusOK
+		}
+		if rr.Code != want {
+			t.Errorf("%s %s: got %d body=%s want %d", tc.method, tc.path, rr.Code, rr.Body.String(), want)
+		}
+	}
+	if len(got) != len(allowed) {
+		t.Fatalf("forwarded %d requests, want %d: %v", len(got), len(allowed), got)
+	}
+	unauth := httptest.NewRequest(http.MethodPost, "/api/v1/attachment-uploads", strings.NewReader("bytes"))
+	unauth.Host = "127.0.0.1:8080"
+	unauth.Header.Set("Origin", "http://127.0.0.1:8080")
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, unauth)
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated upload got %d", rr.Code)
+	}
+	for _, path := range []string{"/api/v1/attachment-uploads/anything", "/api/v1/sessions/s/conversation/side-chats/side/events/extra", "/api/v1/sessions/s/reviews/kill-extra", "/api/v1/sessions/s/reviews/comments/resolve/extra", "/api/v1/sessions/s/reviews/rerequest"} {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`))
+		req.Host = "127.0.0.1:8080"
+		req.Header.Set("Origin", "http://127.0.0.1:8080")
+		req.AddCookie(cookie)
+		rr := httptest.NewRecorder()
+		srv.ServeHTTP(rr, req)
+		if rr.Code != http.StatusNotFound {
+			t.Errorf("near route %s got %d, want 404", path, rr.Code)
+		}
+	}
+	if len(got) != len(allowed) {
+		t.Fatalf("denied routes reached daemon: %v", got)
+	}
+}
+
+func TestReviewerSwitchRetainsWebAgentPolicy(t *testing.T) {
+	var calls int
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) { calls++; w.WriteHeader(http.StatusAccepted) })
+	cookie := login(t, srv)
+	allowed := doAuthedJSON(t, srv, cookie, http.MethodPost, "/api/v1/sessions/s/reviews/switch", `{"harness":"codex"}`)
+	if allowed.Code != http.StatusAccepted {
+		t.Fatalf("allowed reviewer switch got %d: %s", allowed.Code, allowed.Body.String())
+	}
+	denied := doAuthedJSON(t, srv, cookie, http.MethodPost, "/api/v1/sessions/s/reviews/switch", `{"harness":"cursor"}`)
+	if denied.Code != http.StatusForbidden {
+		t.Fatalf("disallowed reviewer switch got %d: %s", denied.Code, denied.Body.String())
+	}
+	if calls != 1 {
+		t.Fatalf("expected only allowed reviewer switch to reach daemon, got %d", calls)
 	}
 }
 
@@ -651,13 +745,39 @@ func TestAgentPolicyBodyLimitAndJSONValidation(t *testing.T) {
 	if invalid.Code != http.StatusBadRequest {
 		t.Fatalf("invalid JSON: expected 400, got %d", invalid.Code)
 	}
-	tooLarge := `{"agent":"pi","brief":"` + strings.Repeat("x", (8<<20)+1) + `"}`
+	// A 7 MiB file is inline at the renderer's existing 10 MiB threshold;
+	// base64 expansion pushes even one attachment past the old 8 MiB BFF cap.
+	sevenMiBBase64 := strings.Repeat("A", 4*(((7<<20)+2)/3))
+	inline := `{"agent":"pi","attachments":[{"mimeType":"application/octet-stream","data":"` + sevenMiBBase64 + `"}]}`
+	if rr := doAuthedJSON(t, srv, cookie, http.MethodPost, "/api/v1/sessions", inline); rr.Code != http.StatusAccepted {
+		t.Fatalf("7 MiB inline attachment: expected 202, got %d: %s", rr.Code, rr.Body.String())
+	}
+	tenMiBBase64 := strings.Repeat("A", 4*(((10<<20)+2)/3))
+	tenMiBInline := `{"agent":"pi","attachments":[{"mimeType":"application/octet-stream","data":"` + tenMiBBase64 + `"}]}`
+	if rr := doAuthedJSON(t, srv, cookie, http.MethodPost, "/api/v1/sessions", tenMiBInline); rr.Code != http.StatusAccepted {
+		t.Fatalf("10 MiB inline attachment: expected 202, got %d: %s", rr.Code, rr.Body.String())
+	}
+	multiple := `{"agent":"pi","attachments":[{"data":"` + sevenMiBBase64 + `"},{"data":"` + sevenMiBBase64 + `"}]}`
+	if rr := doAuthedJSON(t, srv, cookie, http.MethodPost, "/api/v1/orchestrators/delegate", multiple); rr.Code != http.StatusAccepted {
+		t.Fatalf("multiple inline attachments: expected 202, got %d: %s", rr.Code, rr.Body.String())
+	}
+	prefix, suffix := `{"agent":"pi","brief":"`, `"}`
+	atLimit := prefix + strings.Repeat("x", maxAgentPolicyBody-len(prefix)-len(suffix)) + suffix
+	if rr := doAuthedJSON(t, srv, cookie, http.MethodPost, "/api/v1/orchestrators/delegate", atLimit); rr.Code != http.StatusAccepted {
+		t.Fatalf("exact body limit: expected 202, got %d: %s", rr.Code, rr.Body.String())
+	}
+	tooLarge := prefix + strings.Repeat("x", maxAgentPolicyBody-len(prefix)-len(suffix)+1) + suffix
 	oversized := doAuthedJSON(t, srv, cookie, http.MethodPost, "/api/v1/orchestrators/delegate", tooLarge)
 	if oversized.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("oversized JSON: expected 413, got %d", oversized.Code)
 	}
-	if calls != 1 {
-		t.Fatalf("only valid allowed body should reach daemon, got %d calls", calls)
+	deniedAgent := `{"agent":"cursor","brief":"` + strings.Repeat("x", 9<<20) + `"}`
+	denied := doAuthedJSON(t, srv, cookie, http.MethodPost, "/api/v1/orchestrators/delegate", deniedAgent)
+	if denied.Code != http.StatusForbidden {
+		t.Fatalf("large disallowed agent: expected 403, got %d", denied.Code)
+	}
+	if calls != 5 {
+		t.Fatalf("only valid allowed bodies should reach daemon, got %d calls", calls)
 	}
 }
 

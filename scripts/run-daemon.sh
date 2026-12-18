@@ -46,10 +46,19 @@ die() {
 }
 
 refuse_mobile_pairings() {
-  local root data_dir
+  local root data_dir arg
   root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
   data_dir="${AO_DATA_DIR:-$HOME/.ao/data}"
-  python3 "${AO_WEB_MOBILE_PAIRING_CHECKER:-$root/scripts/refuse-mobile-pairings.py}" "$data_dir" || die "ao-web will not start with registered mobile devices in this data directory. Unpair them in the supported mobile UI or use a separate AO_DATA_DIR."
+  while (($#)); do
+    arg="$1"; shift
+    case "$arg" in
+      --data-dir) (($#)) || die "--data-dir requires a value."; data_dir="$1"; shift ;;
+      --data-dir=*) data_dir="${arg#*=}" ;;
+    esac
+  done
+  data_dir=$(python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$data_dir") || die "Could not resolve AO_DATA_DIR."
+  export AO_DATA_DIR="$data_dir"
+  python3 "${AO_WEB_MOBILE_PAIRING_CHECKER:-$root/scripts/refuse-mobile-pairings.py}" "$AO_DATA_DIR" || die "ao-web will not start with registered mobile devices in this data directory. Unpair them in the supported mobile UI or use a separate AO_DATA_DIR."
 }
 
 configure_default_agent() {
@@ -297,12 +306,12 @@ if [[ "${1:-}" == serve ]]; then
   fi
   configure_default_agent "$default_agent"
   configure_pi_auto_trust
-  refuse_mobile_pairings
+  refuse_mobile_pairings "${serve_args[@]}"
   exec ao "${serve_args[@]}"
 fi
 
 configure_default_agent
 configure_pi_auto_trust
-refuse_mobile_pairings
+refuse_mobile_pairings "$@"
 unset AO_WEB_LOGIN_TOKEN AO_WEB_SESSION_SECRET
 exec ao daemon "$@"

@@ -468,9 +468,9 @@ export const aoBridge: AoBridge =
 		keybindings: {
 			get: async () => readWebStorage<KeybindingOverrides>(WEB_KEYBINDINGS_KEY, {}),
 			set: async (overrides) => {
-				const merged = { ...readWebStorage<KeybindingOverrides>(WEB_KEYBINDINGS_KEY, {}), ...overrides };
-				writeWebStorage(WEB_KEYBINDINGS_KEY, merged);
-				return merged;
+				const replacement = { ...overrides };
+				writeWebStorage(WEB_KEYBINDINGS_KEY, replacement);
+				return replacement;
 			},
 			setRecording: async () => undefined,
 		},

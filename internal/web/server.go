@@ -18,6 +18,11 @@ import (
 	"time"
 )
 
+// The browser permits eight inline attachments of up to 10 MiB each. Their
+// base64 JSON representation is under 107 MiB, so leave bounded headroom while
+// keeping policy-protected request buffering finite.
+const maxAgentPolicyBody = 112 << 20
+
 type Server struct {
 	cfg          Config
 	proxy        *httputil.ReverseProxy
@@ -171,7 +176,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if isAgentPolicyPath(r.Method, r.URL.Path) {
-		const maxAgentPolicyBody = 8 << 20
 		body, err := io.ReadAll(io.LimitReader(r.Body, maxAgentPolicyBody+1))
 		_ = r.Body.Close()
 		if err != nil {
@@ -263,13 +267,16 @@ func (s *Server) allowedPathAndMethod(method, p string) bool {
 			return true
 		}
 		if tail, ok := sessionPathTail(p); ok {
+			if allowedSideChat(http.MethodGet, tail) {
+				return true
+			}
 			return allowedSessionGetTail(tail)
 		}
 		return false
 	}
 
 	switch p {
-	case "/api/v1/projects", "/api/v1/projects/initialize", "/api/v1/imports/validate", "/api/v1/imports/prepare-git",
+	case "/api/v1/projects", "/api/v1/projects/initialize", "/api/v1/imports/validate", "/api/v1/imports/prepare-git", "/api/v1/attachment-uploads",
 		"/api/v1/projects/clone/check", "/api/v1/projects/clone/prepare",
 		"/api/v1/projects/clone/prepare/stream", "/api/v1/projects/clone/cleanup",
 		"/api/v1/sessions":
@@ -365,8 +372,8 @@ func allowedSideChat(method string, tail []string) bool {
 			return method == http.MethodPatch
 		}
 	}
-	if len(rest) == 3 && rest[1] == "draft" {
-		return method == http.MethodPut
+	if len(rest) == 3 && rest[1] == "turns" && rest[2] != "" {
+		return method == http.MethodPatch
 	}
 	if len(rest) == 3 && (rest[1] == "approvals" || rest[1] == "inputs") && rest[2] != "" {
 		return false
@@ -399,9 +406,15 @@ func isSessionAttachmentPath(p string) bool {
 func isReviewPath(p, method string) bool {
 	parts := strings.Split(strings.Trim(p, "/"), "/")
 	if len(parts) == 5 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "sessions" && parts[3] != "" && parts[4] == "reviews" {
-		return method == http.MethodGet || method == http.MethodPost
+		return method == http.MethodGet
 	}
-	return len(parts) == 6 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "sessions" && parts[3] != "" && parts[4] == "reviews" && (parts[5] == "trigger" || parts[5] == "cancel") && method == http.MethodPost
+	if len(parts) == 6 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "sessions" && parts[3] != "" && parts[4] == "reviews" && method == http.MethodPost {
+		switch parts[5] {
+		case "trigger", "cancel", "switch", "kill", "restore":
+			return true
+		}
+	}
+	return len(parts) == 7 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "sessions" && parts[3] != "" && parts[4] == "reviews" && parts[5] == "comments" && parts[6] == "resolve" && method == http.MethodPost
 }
 
 func isNotificationItemPath(p string) bool {

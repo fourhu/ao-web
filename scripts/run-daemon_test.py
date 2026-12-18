@@ -119,6 +119,7 @@ class ForegroundTest(unittest.TestCase):
             "AO_WEB_SESSION_SECRET": "local-web-test-secret",
             "AO_API_KEY": "unused-cloud-test-key",
             "AO_PORT": "3001",
+            "AO_DATA_DIR": str(self.state / "data"),
             "AO_WEB_LISTEN": "127.0.0.1:8080",
             "AO_TELEMETRY_REMOTE": "posthog",
             "AO_WEB_PI_AUTO_APPROVE": "0",
@@ -143,6 +144,7 @@ class ForegroundTest(unittest.TestCase):
         process = subprocess.Popen(
             ["/bin/bash", str(LAUNCHER), *args],
             env={**self.env, **env},
+            cwd=self.state,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
@@ -279,6 +281,32 @@ class ForegroundTest(unittest.TestCase):
             self.assertEqual(record["updates"], "off")
             self.assertEqual(record["piApprove"], "0")
             self.assertFalse(self.trust_extension.exists())
+
+    def test_mobile_pairing_guard_uses_effective_cli_and_environment_paths(self):
+        fixtures = [
+            (["serve", "--data-dir", "relative/paired"], "relative/paired"),
+            (["--data-dir=~/paired"], "~/paired"),
+            (["--data-dir", str(self.state / "absolute-paired")], str(self.state / "absolute-paired")),
+            ([], "relative-env-paired"),
+        ]
+        for args, path in fixtures:
+            with self.subTest(args=args, path=path):
+                data = Path(path)
+                if not data.is_absolute():
+                    data = self.state / data
+                mobile = data / "mobile"
+                mobile.mkdir(parents=True, exist_ok=True)
+                (mobile / "push-devices.json").write_text(
+                    json.dumps({"devices": [{"installId": "synthetic", "token": "synthetic-secret"}]}),
+                    encoding="utf-8",
+                )
+                override = {"AO_TEST_DIRECT": "1"}
+                if args == []:
+                    override["AO_DATA_DIR"] = path
+                process = self.launch(*args, **override)
+                self.assertNotEqual(process.wait(timeout=5), 0)
+                self.assertFalse((self.state / "direct.json").exists())
+                self.assertFalse((self.state / "ao.json").exists())
 
     def test_foreground_pi_approve_installs_extension_and_enables_ao(self):
         self.launch("--foreground", "--pi-approve")

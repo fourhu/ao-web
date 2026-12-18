@@ -205,8 +205,13 @@ func isAgentPolicyPath(method, p string) bool {
 		return true
 	}
 	if method == "POST" {
-		if tail, ok := sessionPathTail(p); ok && len(tail) == 1 && tail[0] == "provider-switch" {
-			return true
+		if tail, ok := sessionPathTail(p); ok {
+			if len(tail) == 1 && tail[0] == "provider-switch" {
+				return true
+			}
+			if len(tail) == 2 && tail[0] == "reviews" && tail[1] == "switch" {
+				return true
+			}
 		}
 	}
 	return false
