@@ -10,7 +10,7 @@ cd "$FRONTEND_DIR"
 if [[ ! -x "$FRONTEND_DIR/node_modules/.bin/vite" ]]; then
 	npm ci --ignore-scripts
 fi
-VITE_NO_ELECTRON=1 VITE_AO_WEB=1 VITE_AO_WEB_VISIBLE_AGENTS="${VITE_AO_WEB_VISIBLE_AGENTS:-pi,opencode}" VITE_AO_API_BASE_URL= npx vite build --config vite.renderer.config.ts
+VITE_NO_ELECTRON=1 VITE_AO_WEB=1 VITE_AO_WEB_VISIBLE_AGENTS="${VITE_AO_WEB_VISIBLE_AGENTS:-pi,codex,opencode}" VITE_AO_API_BASE_URL= npx vite build --config vite.renderer.config.ts
 
 rm -rf "$UI_DIR"/*
 cp -R "$FRONTEND_DIR/dist/." "$UI_DIR/"

@@ -15,12 +15,13 @@ unset AO_API_KEY
 
 usage() {
   cat <<'EOF'
-Usage: bash scripts/run-daemon.sh --foreground [--port PORT] [--web-port PORT] [--pi-approve]
-       bash scripts/run-daemon.sh serve [--pi-approve] [AO serve options]
+Usage: bash scripts/run-daemon.sh --foreground [--port PORT] [--web-port PORT] [--agent AGENT] [--pi-approve]
+       bash scripts/run-daemon.sh serve [--agent AGENT] [--pi-approve] [AO serve options]
 
 --foreground starts AO and ao-web together. Ctrl+C stops both.
 --port defaults to AO_PORT or 3001.
 --web-port overrides the port in AO_WEB_LISTEN (default 127.0.0.1:8080).
+--agent sets the default to pi, codex or opencode (default pi).
 --pi-approve automatically trusts project resources in AO-launched Pi sessions.
 EOF
 }
@@ -28,6 +29,16 @@ EOF
 die() {
   printf '%s\n' "$*" >&2
   exit 1
+}
+
+configure_default_agent() {
+  local agent="${1:-${AO_WEB_DEFAULT_AGENT:-${AO_AGENT:-pi}}}"
+  case "$agent" in
+    pi|codex|opencode) ;;
+    *) die "Invalid default agent: $agent (expected pi, codex or opencode)." ;;
+  esac
+  export AO_AGENT="$agent"
+  export AO_WEB_DEFAULT_AGENT="$agent"
 }
 
 configure_pi_auto_trust() {
@@ -108,7 +119,7 @@ wait_for_ao() {
 }
 
 run_foreground() {
-  local ao_port="${AO_PORT:-3001}" web_port="" root status
+  local ao_port="${AO_PORT:-3001}" web_port="" default_agent="" root status
   local stopped_re='"state"[[:space:]]*:[[:space:]]*"(stopped|stale)"'
   AO_PID=
   WEB_PID=
@@ -122,6 +133,8 @@ run_foreground() {
       --port=*) ao_port="${1#*=}" ;;
       --web-port) [[ $# -ge 2 ]] && valid_port "$2" || die "--web-port requires a valid port."; web_port="$2"; shift ;;
       --web-port=*) web_port="${1#*=}"; valid_port "$web_port" || die "--web-port requires a valid port." ;;
+      --agent) [[ $# -ge 2 && -n "$2" ]] || die "--agent requires an agent."; default_agent="$2"; shift ;;
+      --agent=*) default_agent="${1#*=}"; [[ -n "$default_agent" ]] || die "--agent requires an agent." ;;
       --pi-approve) export AO_WEB_PI_AUTO_APPROVE=1 ;;
       -h|--help) usage; return ;;
       *) die "Unknown foreground option: $1" ;;
@@ -130,6 +143,7 @@ run_foreground() {
   done
 
   valid_port "$ao_port" || die "Invalid AO port: $ao_port"
+  configure_default_agent "$default_agent"
   export AO_PORT="$ao_port"
   export AO_WEB_AO_URL="http://127.0.0.1:$AO_PORT"
   export AO_WEB_LISTEN="${AO_WEB_LISTEN:-127.0.0.1:8080}"
@@ -202,15 +216,18 @@ if [[ "${1:-}" == serve ]]; then
   done
   shift
   serve_args=(serve)
-  for arg in "$@"; do
-    if [[ "$arg" == --pi-approve ]]; then
-      export AO_WEB_PI_AUTO_APPROVE=1
-    else
-      serve_args+=("$arg")
-    fi
+  default_agent=""
+  while (($#)); do
+    case "$1" in
+      --pi-approve) export AO_WEB_PI_AUTO_APPROVE=1 ;;
+      --agent) [[ $# -ge 2 && -n "$2" ]] || die "--agent requires an agent."; default_agent="$2"; shift ;;
+      --agent=*) default_agent="${1#*=}"; [[ -n "$default_agent" ]] || die "--agent requires an agent." ;;
+      *) serve_args+=("$1") ;;
+    esac
+    shift
   done
   unset AO_WEB_LOGIN_TOKEN AO_WEB_SESSION_SECRET
-  if [[ "${AO_WEB_PI_AUTO_APPROVE:-}" == 1 ]]; then
+  if [[ "${AO_WEB_PI_AUTO_APPROVE:-}" == 1 || -n "$default_agent" ]]; then
     for arg in "${serve_args[@]}"; do
       if [[ "$arg" == --help || "$arg" == -h ]]; then
         exec ao serve --help
@@ -218,12 +235,14 @@ if [[ "${1:-}" == serve ]]; then
     done
     status=$(ao_status) || die "Could not check AO daemon status."
     stopped_re='"state"[[:space:]]*:[[:space:]]*"(stopped|stale)"'
-    [[ "$status" =~ $stopped_re ]] || die "Stop the running AO daemon with ao stop before enabling --pi-approve."
+    [[ "$status" =~ $stopped_re ]] || die "Stop the running AO daemon with ao stop before changing startup options."
   fi
+  configure_default_agent "$default_agent"
   configure_pi_auto_trust
   exec ao "${serve_args[@]}"
 fi
 
+configure_default_agent
 configure_pi_auto_trust
 unset AO_WEB_LOGIN_TOKEN AO_WEB_SESSION_SECRET
 exec ao daemon "$@"

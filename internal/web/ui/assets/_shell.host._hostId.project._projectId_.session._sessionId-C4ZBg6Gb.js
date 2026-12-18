@@ -1,0 +1,1 @@
+import{Yu as e,bf as t}from"./label-gY3-wr7b.js";import{V as n}from"./index-Do0B5o8H.js";import{SessionView as r}from"./SessionView-GDerZ8KG.js";var i=t();function a(){let{hostId:t,projectId:a,sessionId:o}=n.useParams();return(0,i.jsx)(r,{hostId:t,projectId:a,sessionId:o},e({host:t,id:o}))}export{a as component};

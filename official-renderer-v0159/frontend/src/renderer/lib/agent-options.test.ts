@@ -21,9 +21,10 @@ describe("AGENT_OPTIONS", () => {
 		expect(agentLabel("opencode")).toBe("OpenCode");
 	});
 
-	it("narrows Web picker targets to pi and opencode", () => {
+	it("narrows Web picker targets to pi, codex and opencode", () => {
 		vi.stubEnv("VITE_AO_WEB", "1");
 		expect(isWebAgentVisible("pi")).toBe(true);
+		expect(isWebAgentVisible("codex")).toBe(true);
 		expect(isWebAgentVisible("opencode")).toBe(true);
 		expect(isWebAgentVisible("claude-code")).toBe(false);
 		expect(isWebAgentVisible("opencode-v2")).toBe(false);

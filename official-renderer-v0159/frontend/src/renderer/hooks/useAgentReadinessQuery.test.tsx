@@ -120,6 +120,24 @@ describe("agent readiness query", () => {
 });
 
 describe("project agent defaults", () => {
+	it("uses the Web launcher's configured agent without silently choosing another", async () => {
+		vi.stubEnv("VITE_AO_WEB", "1");
+		const meta = document.createElement("meta");
+		meta.name = "ao-web-default-agent";
+		meta.content = "codex";
+		document.head.append(meta);
+		try {
+			await expect(loadProjectAgentDefaults(new QueryClient())).resolves.toEqual({
+				workerAgent: "codex", orchestratorAgent: "codex", reviewerAgent: "codex",
+			});
+			expect(getMock).not.toHaveBeenCalled();
+			expect(postMock).not.toHaveBeenCalled();
+		} finally {
+			meta.remove();
+			vi.unstubAllEnvs();
+		}
+	});
+
 	it("forces a daemon refresh before falling back when cached agents are not installed", async () => {
 		const none = { data: { agents: [agentReadiness("codex", "Codex", { installation: "not_installed" })] }, error: undefined };
 		getMock.mockResolvedValue(none);

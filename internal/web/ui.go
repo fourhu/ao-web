@@ -1,12 +1,14 @@
 package web
 
 import (
+	"bytes"
 	"embed"
 	"html"
 	"io/fs"
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 )
 
 //go:embed all:ui
@@ -41,15 +43,7 @@ func extractCSPMeta(data []byte) string {
 	return html.UnescapeString(string(match[1]))
 }
 
-func embeddedIndexCSP() string {
-	data, err := fs.ReadFile(uiFS, "ui/index.html")
-	if err != nil {
-		return ""
-	}
-	return extractCSPMeta(data)
-}
-
-func serveUI(w http.ResponseWriter, r *http.Request) bool {
+func serveUI(w http.ResponseWriter, r *http.Request, defaultAgent string) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
 	}
@@ -69,9 +63,19 @@ func serveUI(w http.ResponseWriter, r *http.Request) bool {
 	}
 	if name == "index.html" {
 		w.Header().Set("Cache-Control", "no-store")
-		if csp := embeddedIndexCSP(); csp != "" {
+		data, err := fs.ReadFile(sub, name)
+		if err != nil {
+			http.Error(w, "ui unavailable", http.StatusInternalServerError)
+			return true
+		}
+		if csp := extractCSPMeta(data); csp != "" {
 			w.Header().Set("Content-Security-Policy", csp)
 		}
+		meta := `<head><meta name="ao-web-default-agent" content="` + html.EscapeString(defaultAgent) + `">`
+		data = bytes.Replace(data, []byte("<head>"), []byte(meta), 1)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
+		return true
 	}
 	http.FileServerFS(sub).ServeHTTP(w, r.WithContext(r.Context()))
 	return true

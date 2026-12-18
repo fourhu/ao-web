@@ -241,8 +241,26 @@ describe("defaultProjectAgents", () => {
 				reviewerAgent: "pi",
 			});
 			const fallback = defaultProjectAgents([]);
-			for (const harness of Object.values(fallback)) expect(["pi", "opencode"]).toContain(harness);
+			for (const harness of Object.values(fallback)) expect(["pi", "codex", "opencode"]).toContain(harness);
 		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+
+	it.each(["pi", "codex", "opencode"])("sets new Web project roles to runtime default %s", (id) => {
+		vi.stubEnv("VITE_AO_WEB", "1");
+		const meta = document.createElement("meta");
+		meta.name = "ao-web-default-agent";
+		meta.content = id;
+		document.head.append(meta);
+		try {
+			expect(defaultProjectAgents([agent("codex"), agent("pi"), agent("opencode")])).toEqual({
+				workerAgent: id,
+				orchestratorAgent: id,
+				reviewerAgent: id,
+			});
+		} finally {
+			meta.remove();
 			vi.unstubAllEnvs();
 		}
 	});

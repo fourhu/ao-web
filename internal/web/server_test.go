@@ -82,6 +82,39 @@ func TestUIRouteShowsLoginWithoutAuth(t *testing.T) {
 	}
 }
 
+func TestAuthenticatedUIReceivesRuntimeDefaultAgent(t *testing.T) {
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Fatal("UI must be served locally")
+	})
+	for _, agent := range []string{"pi", "codex", "opencode"} {
+		cfg := srv.cfg
+		cfg.DefaultAgent = agent
+		configured, err := NewServer(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cookie := login(t, configured)
+		for _, path := range []string{"/", "/index.html"} {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			req.Host = "127.0.0.1:8080"
+			req.AddCookie(cookie)
+			rr := httptest.NewRecorder()
+			configured.ServeHTTP(rr, req)
+			if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `<meta name="ao-web-default-agent" content="`+agent+`">`) {
+				t.Fatalf("runtime default agent %s at %s: status=%d", agent, path, rr.Code)
+			}
+			if rr.Header().Get("Cache-Control") != "no-store" || rr.Header().Get("Content-Security-Policy") == "" {
+				t.Fatal("index must retain CSP and no-store")
+			}
+		}
+	}
+	cfg := srv.cfg
+	cfg.DefaultAgent = "cursor"
+	if _, err := NewServer(cfg); err == nil {
+		t.Fatal("unsupported default agent must fail")
+	}
+}
+
 func TestFormLoginRedirectsAndSetsCookie(t *testing.T) {
 	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -270,8 +303,9 @@ func TestLocalProjectAndSessionActionsAreProxied(t *testing.T) {
 		{"GET", "/api/v1/sessions/s1/resume-agent", "", origin, true, http.StatusNotFound},
 		{"POST", "/api/v1/sessions/s1/resume-agent/extra", "", origin, true, http.StatusNotFound},
 		{"POST", "/api/v1/sessions", `{"harness":"pi"}`, origin, true, http.StatusOK},
-		{"POST", "/api/v1/sessions", `{"harness":"codex"}`, origin, true, http.StatusForbidden},
-		{"POST", "/api/v1/orchestrators", `{"harness":"codex"}`, origin, true, http.StatusForbidden},
+		{"POST", "/api/v1/sessions", `{"harness":"codex"}`, origin, true, http.StatusOK},
+		{"POST", "/api/v1/orchestrators", `{"harness":"codex"}`, origin, true, http.StatusOK},
+		{"POST", "/api/v1/sessions", `{"harness":"cursor"}`, origin, true, http.StatusForbidden},
 		{"POST", "/api/v1/sessions/s1/restore", "", origin, true, http.StatusOK},
 		{"POST", "/api/v1/sessions/s1/exit-agent", "", origin, true, http.StatusOK},
 		{"POST", "/api/v1/sessions/s1/kill", "", origin, true, http.StatusOK},
@@ -908,7 +942,7 @@ func doAuthedJSON(t *testing.T, srv *Server, cookie *http.Cookie, method, path, 
 	return rr
 }
 
-func TestWebAgentPolicyAllowsPiAndOpenCodeWrites(t *testing.T) {
+func TestWebAgentPolicyAllowsPiCodexAndOpenCodeWrites(t *testing.T) {
 	var calls []string
 	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		calls = append(calls, r.Method+" "+r.URL.Path)
@@ -923,6 +957,10 @@ func TestWebAgentPolicyAllowsPiAndOpenCodeWrites(t *testing.T) {
 		{http.MethodPost, "/api/v1/orchestrators", `{"projectId":"proj-1"}`},
 		{http.MethodPost, "/api/v1/orchestrators/delegate", `{"projectId":"proj-1","brief":"x","agent":"pi"}`},
 		{http.MethodPost, "/api/v1/sessions/abc/provider-switch", `{"targetHarness":"opencode"}`},
+		{http.MethodPost, "/api/v1/sessions/abc/provider-switch", `{"targetHarness":"codex"}`},
+		{http.MethodPut, "/api/v1/projects/proj-1", `{"config":{"orchestrator":{"agent":"codex"}}}`},
+		{http.MethodGet, "/api/v1/agents/codex/models", ""},
+		{http.MethodPost, "/api/v1/agents/codex/models/refresh", ""},
 		{http.MethodPost, "/api/v1/projects/initialize", `{"path":"/tmp/demo"}`},
 	}
 	for _, tc := range cases {
@@ -947,7 +985,7 @@ func TestWebAgentPolicyRejectsDisallowedHarnesses(t *testing.T) {
 		method, path, body string
 	}{
 		{http.MethodPost, "/api/v1/projects", `{"path":"/tmp/demo","config":{"worker":{"agent":"claude-code"}}}`},
-		{http.MethodPut, "/api/v1/projects/proj-1", `{"config":{"orchestrator":{"agent":"codex"}}}`},
+		{http.MethodPut, "/api/v1/projects/proj-1", `{"config":{"orchestrator":{"agent":"cursor"}}}`},
 		{http.MethodPost, "/api/v1/orchestrators/delegate", `{"projectId":"proj-1","brief":"x","agent":"cursor"}`},
 		{http.MethodPost, "/api/v1/sessions/abc/provider-switch", `{"targetHarness":"opencode-v2"}`},
 		{http.MethodPut, "/api/v1/projects/proj-1", `{"config":{"reviewers":[{"harness":"claude-code"}]}}`},
@@ -963,7 +1001,7 @@ func TestWebAgentPolicyRejectsDisallowedHarnesses(t *testing.T) {
 	}
 }
 
-func TestAgentsListIsFilteredToPiAndOpenCode(t *testing.T) {
+func TestAgentsListIsFilteredToPiCodexAndOpenCode(t *testing.T) {
 	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"supported":[{"id":"claude-code","label":"Claude"},{"id":"pi","label":"Pi"},{"id":"opencode","label":"OpenCode"}],"installed":[{"id":"codex","label":"Codex"}],"authorized":[]}`))
@@ -978,10 +1016,10 @@ func TestAgentsListIsFilteredToPiAndOpenCode(t *testing.T) {
 		t.Fatalf("expected 200, got %d", rr.Code)
 	}
 	body := rr.Body.String()
-	if strings.Contains(body, "claude-code") || strings.Contains(body, "codex") {
+	if strings.Contains(body, "claude-code") {
 		t.Fatalf("filtered list leaked disallowed agents: %s", body)
 	}
-	if !strings.Contains(body, `"id":"pi"`) || !strings.Contains(body, `"id":"opencode"`) {
+	if !strings.Contains(body, `"id":"pi"`) || !strings.Contains(body, `"id":"codex"`) || !strings.Contains(body, `"id":"opencode"`) {
 		t.Fatalf("filtered list missing allowed agents: %s", body)
 	}
 }
@@ -1021,7 +1059,7 @@ func TestAgentCatalogEndpointsFilterAndKeepOrdinaryResources(t *testing.T) {
 	if body := get("/api/v1/agents/readiness"); strings.Contains(body, "claude-code") || !strings.Contains(body, `"id":"pi"`) {
 		t.Fatalf("readiness: %s", body)
 	}
-	if body := get("/api/v1/agents/installers"); strings.Contains(body, "codex") || !strings.Contains(body, "opencode") {
+	if body := get("/api/v1/agents/installers"); !strings.Contains(body, "codex") || !strings.Contains(body, "opencode") {
 		t.Fatalf("installers: %s", body)
 	}
 	if body := get("/api/v1/agents/auth-plans"); strings.Contains(body, "cursor") || !strings.Contains(body, `"agentId":"pi"`) {
@@ -1074,10 +1112,10 @@ func TestDisallowedAgentModelsAndEnsureAreBlocked(t *testing.T) {
 	if strings.Contains(rr.Body.String(), "claude-code") {
 		t.Fatalf("ensure response leaked: %s", rr.Body.String())
 	}
-	if !strings.Contains(lastEnsure, "pi") || !strings.Contains(lastEnsure, "opencode") {
+	if !strings.Contains(lastEnsure, "pi") || !strings.Contains(lastEnsure, "codex") || !strings.Contains(lastEnsure, "opencode") {
 		t.Fatalf("ensure body not rewritten: %s", lastEnsure)
 	}
-	rr = doAuthedJSON(t, srv, cookie, http.MethodPost, "/api/v1/automations", `{"displayName":"x","kind":"worker","projectId":"p","prompt":"p","timezone":"UTC","harness":"codex"}`)
+	rr = doAuthedJSON(t, srv, cookie, http.MethodPost, "/api/v1/automations", `{"displayName":"x","kind":"worker","projectId":"p","prompt":"p","timezone":"UTC","harness":"cursor"}`)
 	if rr.Code != http.StatusForbidden {
 		t.Fatalf("automation harness: expected 403, got %d", rr.Code)
 	}

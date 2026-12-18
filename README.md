@@ -36,6 +36,14 @@ bash scripts/run-daemon.sh --foreground --port 3002 --web-port 8090
 
 `--port` sets the AO daemon port. `--web-port` sets the Web port, and the launcher automatically connects Web to the selected daemon. You can also set `AO_PORT` and `AO_WEB_LISTEN` in the environment, including the listen address for Web. The launcher disables usage analytics, error reporting and the AO Cloud control plane.
 
+Select the default agent at startup without rebuilding the frontend:
+
+```bash
+bash scripts/run-daemon.sh --foreground --agent codex --web-port 8090
+```
+
+`--agent` accepts `pi` (default), `codex`, and `opencode`. It configures the daemon and the Web defaults for new projects and standalone sessions. Existing projects retain their configured agents, and the Web agent picker still offers the supported alternatives. Install and authenticate the chosen CLI locally before launching sessions. When starting the services separately, pass the same `AO_WEB_DEFAULT_AGENT` environment variable to both the launcher and Web process (or set `AO_AGENT`).
+
 For Pi versions supporting the `project_trust` extension event (tested with Pi 1.10.0), opt in to automatic project trust for AO sessions:
 
 ```bash
@@ -66,6 +74,7 @@ The embedded renderer remains pinned to v0.15.9. Local project imports, REST req
 | --- | --- | --- |
 | `AO_WEB_LISTEN` | `127.0.0.1:8080` | Bind address. |
 | `AO_WEB_AO_URL` | `http://127.0.0.1:3001` | AO daemon. `http` only. |
+| `AO_WEB_DEFAULT_AGENT` | `pi` | Default agent for new projects and standalone sessions. Also accepts `codex` or `opencode`; falls back to `AO_AGENT` if set. |
 | `AO_WEB_PUBLIC_URL` | empty | Public origin used for Host/Origin checks when you are not on loopback. |
 | `AO_WEB_LOGIN_TOKEN` | required | Shared login secret. Not an AO account token. |
 | `AO_WEB_SESSION_SECRET` | random each start | base64, at least 32 bytes after decode. Unset means restart drops cookies. |
@@ -90,7 +99,7 @@ bash scripts/verify-embedded-ui.sh
 
 `verify-embedded-ui.sh` rebuilds the official renderer and checks CSP plus `/assets/` refs (Vite hashes are not bit-stable). Renderer tests that belong with agent visibility: `npx vitest run --config vite.renderer.config.ts src/renderer/lib/agent-options.test.ts`. Vite/CSP config only: `vite.renderer.config.test.ts`. Do not treat leftover `frontend/` (`cd frontend && npm test`), local Docker build/run, live Pi Chat, full Playwright, or live Azure DevOps as passed unless you ran them.
 
-Web agent pickers default to `pi,opencode`. Override with `VITE_AO_WEB_VISIBLE_AGENTS` before the build script; see `docs/Web-agent-visibility.md`.
+Web agent pickers offer `pi,codex,opencode`. Override with `VITE_AO_WEB_VISIBLE_AGENTS` before the build script; see `docs/Web-agent-visibility.md`.
 
 ## License
 

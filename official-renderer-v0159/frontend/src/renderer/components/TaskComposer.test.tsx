@@ -524,6 +524,25 @@ describe("TaskComposer", () => {
 		await waitFor(() => expect(screen.queryByRole("status", { name: "Loading models…" })).not.toBeInTheDocument());
 	});
 
+	it("uses the configured Web default for a new standalone task even after using another agent", async () => {
+		vi.stubEnv("VITE_AO_WEB", "1");
+		const meta = document.createElement("meta");
+		meta.name = "ao-web-default-agent";
+		meta.content = "codex";
+		document.head.append(meta);
+		try {
+			window.localStorage.setItem("ao.taskComposer.preferences.v1", JSON.stringify({
+				__standalone__: { lastAgent: "pi", agents: { pi: { model: "", mode: "" } } },
+			}));
+			h.agentCatalog = { agents: [agentReadiness("pi", "Pi", { usageCount: 100 }), agentReadiness("codex", "Codex")] };
+			render(<Wrap><TaskComposer projectId="__standalone__" onCreated={vi.fn()} /></Wrap>);
+			await waitFor(() => expect(screen.getByLabelText("Agent")).toHaveAttribute("data-value", "codex"));
+		} finally {
+			meta.remove();
+			vi.unstubAllEnvs();
+		}
+	});
+
 	it("preserves an explicitly selected standalone agent when readiness rankings refresh", async () => {
 		const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 		h.agentCatalog = {

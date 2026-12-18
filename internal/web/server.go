@@ -29,6 +29,11 @@ func NewServer(cfg Config) (*Server, error) {
 	if cfg.AOBaseURL == nil {
 		return nil, errors.New("AO base URL is required")
 	}
+	defaultAgent, err := normalizeDefaultAgent(cfg.DefaultAgent)
+	if err != nil {
+		return nil, err
+	}
+	cfg.DefaultAgent = defaultAgent
 
 	p := httputil.NewSingleHostReverseProxy(cfg.AOBaseURL)
 	origDirector := p.Director
@@ -73,7 +78,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		serveLoginPage(w, r)
 		return
 	}
-	if serveUI(w, r) {
+	if serveUI(w, r, s.cfg.DefaultAgent) {
 		return
 	}
 
@@ -230,6 +235,9 @@ func (s *Server) allowedPathAndMethod(method, p string) bool {
 	if p == "/api/v1/agents/readiness/ensure" {
 		return method == http.MethodPost
 	}
+	if isAgentModelsRefreshPath(p) {
+		return method == http.MethodPost
+	}
 	if isAutomationCollectionPath(p) {
 		return method == http.MethodPost
 	}
@@ -336,6 +344,12 @@ func allowedSessionGetTail(tail []string) bool {
 func isAgentModelsPath(p string) bool {
 	parts := strings.Split(strings.Trim(p, "/"), "/")
 	return len(parts) == 5 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "agents" && IsAllowedWebAgent(parts[3]) && parts[4] == "models"
+}
+
+func isAgentModelsRefreshPath(p string) bool {
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	return len(parts) == 6 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "agents" &&
+		IsAllowedWebAgent(parts[3]) && parts[4] == "models" && parts[5] == "refresh"
 }
 
 func isAgentAccountSessionPath(p string) bool {

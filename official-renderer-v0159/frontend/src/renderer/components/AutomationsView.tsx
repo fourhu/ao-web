@@ -37,6 +37,7 @@ import { useAgentReadinessQuery, type AgentReadinessSnapshot } from "../hooks/us
 import { useProjectWorkerDefaults } from "../hooks/useProjectDefaultWorker";
 import { useWorkspaceQuery } from "../hooks/useWorkspaceQuery";
 import { CLOUD_PROJECT_KIND } from "../types/workspace";
+import { getWebDefaultAgent } from "../lib/agent-options";
 import {
 	buildRankedAgentOptions,
 	DEFAULT_AGENT_PRIORITY_RANK,
@@ -554,7 +555,7 @@ function AutomationFormDialog({
 	// first ready harness so Model isn't stuck on "Select agent" before a
 	// project is picked.
 	const fallbackHarness =
-		buildRankedAgentOptions({
+		getWebDefaultAgent() ?? buildRankedAgentOptions({
 			agents: harnesses,
 			priorityRank: DEFAULT_AGENT_PRIORITY_RANK,
 			fallbackAgents: [],

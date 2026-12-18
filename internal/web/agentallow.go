@@ -7,6 +7,7 @@ import (
 
 const (
 	AllowedAgentPi       = "pi"
+	AllowedAgentCodex    = "codex"
 	AllowedAgentOpenCode = "opencode"
 )
 
@@ -22,7 +23,7 @@ var installJobToolTargets = map[string]struct{}{
 // Desktop/native AO still owns the full catalog; this is a browser-entry policy only.
 func IsAllowedWebAgent(id string) bool {
 	switch strings.ToLower(strings.TrimSpace(id)) {
-	case AllowedAgentPi, AllowedAgentOpenCode:
+	case AllowedAgentPi, AllowedAgentCodex, AllowedAgentOpenCode:
 		return true
 	default:
 		return false
@@ -95,7 +96,7 @@ func DisallowedAgentsInCreateOrRoleBody(raw []byte) []string {
 
 // RestrictEnsureAgentReadinessBody keeps POST /api/v1/agents/readiness/ensure
 // from probing the full desktop catalog. Explicit disallowed ids are denied.
-// Missing or empty agentIds is rewritten to pi,opencode (not "all adapters").
+// Missing or empty agentIds is limited to the Web-supported harnesses.
 func RestrictEnsureAgentReadinessBody(raw []byte) (out []byte, denied []string, ok bool) {
 	if len(strings.TrimSpace(string(raw))) == 0 {
 		raw = []byte(`{}`)
@@ -109,7 +110,7 @@ func RestrictEnsureAgentReadinessBody(raw []byte) (out []byte, denied []string, 
 	}
 	ids, present := payload["agentIds"].([]any)
 	if !present || len(ids) == 0 {
-		payload["agentIds"] = []string{AllowedAgentPi, AllowedAgentOpenCode}
+		payload["agentIds"] = []string{AllowedAgentPi, AllowedAgentCodex, AllowedAgentOpenCode}
 		b, err := json.Marshal(payload)
 		if err != nil {
 			return raw, nil, true

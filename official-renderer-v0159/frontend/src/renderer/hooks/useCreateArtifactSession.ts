@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
 import { apiClient, apiErrorCode } from "../lib/api-client";
+import { getWebDefaultAgent } from "../lib/agent-options";
 import { buildRankedAgentOptions, DEFAULT_AGENT_PRIORITY_RANK, isReadyAgent } from "../lib/agent-select-options";
 import { cloudDefaultInterfaceMode, createCloudSession } from "../lib/cloud-session-create";
 import { useNavigateToSession } from "../lib/navigate-to-session";
@@ -34,7 +35,7 @@ export function useCreateArtifactSession() {
 	const [pending, setPending] = useState(false);
 	const readyAgent = useMemo(
 		() =>
-			buildRankedAgentOptions({
+			getWebDefaultAgent() ?? buildRankedAgentOptions({
 				agents: agentsQuery.data?.agents,
 				priorityRank: DEFAULT_AGENT_PRIORITY_RANK,
 				fallbackAgents: [],

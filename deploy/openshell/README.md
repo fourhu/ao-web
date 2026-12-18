@@ -65,7 +65,7 @@ OpenShell port-forward should target sandbox `8080`. Data dir: `/var/lib/ao` (ui
 
 ## Agents
 
-Web UI visibility defaults to `pi,opencode`. The BFF filters agent catalogs (`/agents`, readiness, installers, auth-plans, install-jobs, chat/unavailable) and rejects create/role/provider-switch/automation/ensure bodies that name any other harness. `GET /api/v1/agents/{id}/models` is 404 unless `id` is `pi` or `opencode`. Native AO is unchanged.
+Web UI visibility defaults to `pi,codex,opencode`. The BFF filters agent catalogs (`/agents`, readiness, installers, auth-plans, install-jobs, chat/unavailable) and rejects create/role/provider-switch/automation/ensure bodies that name other harnesses. Models and model refresh routes are limited to these supported agents. The container image packages Pi and OpenCode; Codex requires a separately installed CLI with local/provider authentication. Set `AO_WEB_DEFAULT_AGENT` to choose the default at runtime.
 
 ## Known limits (unchanged by packaging)
 

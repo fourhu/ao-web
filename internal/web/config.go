@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -18,9 +19,14 @@ type Config struct {
 	SessionTTL    time.Duration
 	CookieSecure  bool
 	CookieName    string
+	DefaultAgent  string
 }
 
 func LoadConfigFromEnv() (Config, error) {
+	defaultAgent, err := normalizeDefaultAgent(getenvDefault("AO_WEB_DEFAULT_AGENT", getenvDefault("AO_AGENT", AllowedAgentPi)))
+	if err != nil {
+		return Config{}, err
+	}
 	listen := getenvDefault("AO_WEB_LISTEN", "127.0.0.1:8080")
 	aoURLRaw := getenvDefault("AO_WEB_AO_URL", "http://127.0.0.1:3001")
 	aoURL, err := url.Parse(aoURLRaw)
@@ -82,7 +88,19 @@ func LoadConfigFromEnv() (Config, error) {
 		SessionTTL:    ttl,
 		CookieSecure:  cookieSecure,
 		CookieName:    "ao_web_session",
+		DefaultAgent:  defaultAgent,
 	}, nil
+}
+
+func normalizeDefaultAgent(agent string) (string, error) {
+	agent = strings.ToLower(strings.TrimSpace(agent))
+	if agent == "" {
+		agent = AllowedAgentPi
+	}
+	if !IsAllowedWebAgent(agent) {
+		return "", fmt.Errorf("invalid default agent %q (expected pi, codex or opencode)", agent)
+	}
+	return agent, nil
 }
 
 func getenvDefault(key, fallback string) string {

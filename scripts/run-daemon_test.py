@@ -54,6 +54,7 @@ if tool == "ao" and os.environ.get("AO_TEST_DIRECT"):
         "hasCloudKey": bool(os.getenv("AO_API_KEY")),
         "updates": os.getenv("AO_HARNESS_UPDATE_CHECKS"),
         "piApprove": os.getenv("AO_WEB_PI_AUTO_APPROVE"),
+        "defaultAgent": os.getenv("AO_AGENT"),
     }))
     sys.exit(0)
 
@@ -67,10 +68,12 @@ if tool == "ao":
               "hasCloudKey": bool(os.getenv("AO_API_KEY")),
               "updates": os.getenv("AO_HARNESS_UPDATE_CHECKS"),
               "piApprove": os.getenv("AO_WEB_PI_AUTO_APPROVE"),
+              "defaultAgent": os.getenv("AO_AGENT"),
               "telemetry": os.getenv("AO_TELEMETRY_REMOTE")}
 else:
     record = {"pid": os.getpid(), "listen": os.environ["AO_WEB_LISTEN"],
-              "ao": os.environ["AO_WEB_AO_URL"]}
+              "ao": os.environ["AO_WEB_AO_URL"],
+              "defaultAgent": os.getenv("AO_WEB_DEFAULT_AGENT")}
 
 def stop(signum, frame):
     (state / (tool + ".stopped")).touch()
@@ -108,6 +111,8 @@ class ForegroundTest(unittest.TestCase):
             "AO_WEB_LISTEN": "127.0.0.1:8080",
             "AO_TELEMETRY_REMOTE": "posthog",
             "AO_WEB_PI_AUTO_APPROVE": "0",
+            "AO_WEB_DEFAULT_AGENT": "",
+            "AO_AGENT": "",
             "PI_CODING_AGENT_DIR": str(self.state / "pi-agent"),
         }
         self.trust_extension = self.state / "pi-agent" / "extensions" / "ao-web-project-trust.ts"
@@ -159,10 +164,38 @@ class ForegroundTest(unittest.TestCase):
         self.assertFalse(self.trust_extension.exists())
         self.assertEqual(web["listen"], "127.0.0.1:8090")
         self.assertEqual(web["ao"], "http://127.0.0.1:3002")
+        self.assertEqual(ao["defaultAgent"], "pi")
+        self.assertEqual(web["defaultAgent"], "pi")
         process.terminate()
         self.assertEqual(process.wait(timeout=5), 143)
         self.assertTrue((self.state / "ao.stopped").exists())
         self.assertTrue((self.state / "ao-web.stopped").exists())
+
+    def test_foreground_agent_option_configures_daemon_and_web(self):
+        self.launch("--foreground", "--agent", "codex", AO_WEB_DEFAULT_AGENT="opencode")
+        web = self.wait_for_marker("ao-web.json")
+        ao = json.loads((self.state / "ao.json").read_text())
+        self.assertEqual(web["defaultAgent"], "codex")
+        self.assertEqual(ao["defaultAgent"], "codex")
+
+    def test_serve_agent_option_is_consumed(self):
+        process = self.launch("serve", "--agent=codex", "--port", "3002", AO_TEST_DIRECT="1")
+        self.assertEqual(process.wait(timeout=5), 0)
+        record = json.loads((self.state / "direct.json").read_text())
+        self.assertEqual(record["args"], ["serve", "--port", "3002"])
+        self.assertEqual(record["defaultAgent"], "codex")
+
+    def test_agent_environment_configures_daemon_mode(self):
+        process = self.launch(AO_TEST_DIRECT="1", AO_WEB_DEFAULT_AGENT="opencode")
+        self.assertEqual(process.wait(timeout=5), 0)
+        record = json.loads((self.state / "direct.json").read_text())
+        self.assertEqual(record["defaultAgent"], "opencode")
+
+    def test_invalid_agent_does_not_start_services(self):
+        process = self.launch("--foreground", "--agent", "cursor")
+        self.assertNotEqual(process.wait(timeout=5), 0)
+        self.assertFalse((self.state / "ao.json").exists())
+        self.assertFalse((self.state / "ao-web.json").exists())
 
     def test_background_and_daemon_modes_do_not_inherit_web_or_cloud_secrets(self):
         for args, expected in [(["serve"], ["serve"]), ([], ["daemon"])]:

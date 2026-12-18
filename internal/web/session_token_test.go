@@ -31,6 +31,29 @@ func TestLoadConfigFromEnvAcceptsToken(t *testing.T) {
 	}
 }
 
+func TestLoadConfigDefaultAgent(t *testing.T) {
+	t.Setenv("AO_WEB_LOGIN_TOKEN", "unit-test-login")
+	for _, tc := range []struct {
+		web, ao, want string
+	}{
+		{"", "", "pi"},
+		{"", "opencode", "opencode"},
+		{"codex", "pi", "codex"},
+		{"cursor", "", ""},
+	} {
+		t.Setenv("AO_WEB_DEFAULT_AGENT", tc.web)
+		t.Setenv("AO_AGENT", tc.ao)
+		cfg, err := LoadConfigFromEnv()
+		if tc.want == "" {
+			if err == nil {
+				t.Fatal("unsupported default agent must fail")
+			}
+		} else if err != nil || cfg.DefaultAgent != tc.want {
+			t.Fatalf("default agent: got %q, err=%v, want %q", cfg.DefaultAgent, err, tc.want)
+		}
+	}
+}
+
 func TestLoginRejectsOldTokenAfterRotation(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
