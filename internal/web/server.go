@@ -190,6 +190,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid json", http.StatusBadRequest)
 			return
 		}
+		denied, ambiguous := InspectCreateOrRoleBody(body)
+		if ambiguous {
+			http.Error(w, "ambiguous json fields", http.StatusBadRequest)
+			return
+		}
 		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/agents/readiness/ensure" {
 			rewritten, _, ok := RestrictEnsureAgentReadinessBody(body)
 			if !ok {
@@ -197,7 +202,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			body = rewritten
-		} else if denied := DisallowedAgentsInCreateOrRoleBody(body); len(denied) > 0 {
+		} else if len(denied) > 0 {
 			http.Error(w, "agent not allowed", http.StatusForbidden)
 			return
 		}

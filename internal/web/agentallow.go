@@ -1,7 +1,9 @@
 package web
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"strings"
 )
 
@@ -40,15 +42,28 @@ func keepInstallJobTarget(id string) bool {
 }
 
 func DisallowedAgentsInCreateOrRoleBody(raw []byte) []string {
+	denied, _ := InspectCreateOrRoleBody(raw)
+	return denied
+}
+
+// InspectCreateOrRoleBody follows encoding/json's case-insensitive struct
+// field matching while preserving every object member. Duplicate keys that
+// could be resolved differently by a map-based policy check and a downstream
+// DTO are rejected as ambiguous.
+func InspectCreateOrRoleBody(raw []byte) (denied []string, ambiguous bool) {
 	if len(strings.TrimSpace(string(raw))) == 0 {
-		return nil
+		return nil, false
 	}
-	var payload map[string]any
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		return nil
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	payload, err := decodePolicyJSONValue(dec)
+	if err != nil {
+		return nil, false
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, false
 	}
 	seen := map[string]struct{}{}
-	var out []string
 	add := func(id string) {
 		id = strings.TrimSpace(id)
 		if id == "" || IsAllowedWebAgent(id) {
@@ -58,40 +73,103 @@ func DisallowedAgentsInCreateOrRoleBody(raw []byte) []string {
 			return
 		}
 		seen[id] = struct{}{}
-		out = append(out, id)
+		denied = append(denied, id)
 	}
+	inspectPolicySelections(payload, add, &ambiguous)
+	return denied, ambiguous
+}
 
-	add(stringField(payload, "agent"))
-	add(stringField(payload, "targetHarness"))
-	add(stringField(payload, "harness"))
-	if ids, ok := payload["agentIds"].([]any); ok {
-		for _, item := range ids {
-			s, ok := item.(string)
+type policyJSONField struct {
+	name  string
+	value any
+}
+
+type policyJSONObject []policyJSONField
+
+func decodePolicyJSONValue(dec *json.Decoder) (any, error) {
+	token, err := dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	delim, ok := token.(json.Delim)
+	if !ok {
+		return token, nil
+	}
+	switch delim {
+	case '{':
+		object := make(policyJSONObject, 0)
+		for dec.More() {
+			keyToken, err := dec.Token()
+			if err != nil {
+				return nil, err
+			}
+			key, ok := keyToken.(string)
 			if !ok {
-				continue
+				return nil, io.ErrUnexpectedEOF
 			}
-			add(s)
+			value, err := decodePolicyJSONValue(dec)
+			if err != nil {
+				return nil, err
+			}
+			object = append(object, policyJSONField{name: key, value: value})
 		}
+		end, err := dec.Token()
+		if err != nil || end != json.Delim('}') {
+			return nil, io.ErrUnexpectedEOF
+		}
+		return object, nil
+	case '[':
+		array := make([]any, 0)
+		for dec.More() {
+			value, err := decodePolicyJSONValue(dec)
+			if err != nil {
+				return nil, err
+			}
+			array = append(array, value)
+		}
+		end, err := dec.Token()
+		if err != nil || end != json.Delim(']') {
+			return nil, io.ErrUnexpectedEOF
+		}
+		return array, nil
+	default:
+		return nil, io.ErrUnexpectedEOF
 	}
-	if config, ok := payload["config"].(map[string]any); ok {
-		if worker, ok := config["worker"].(map[string]any); ok {
-			add(stringField(worker, "agent"))
-		}
-		if orch, ok := config["orchestrator"].(map[string]any); ok {
-			add(stringField(orch, "agent"))
-		}
-		if reviewers, ok := config["reviewers"].([]any); ok {
-			for _, item := range reviewers {
-				reviewer, ok := item.(map[string]any)
-				if !ok {
-					continue
+}
+
+func inspectPolicySelections(value any, add func(string), ambiguous *bool) {
+	switch value := value.(type) {
+	case policyJSONObject:
+		var names []string
+		for _, field := range value {
+			for _, name := range names {
+				if strings.EqualFold(name, field.name) {
+					*ambiguous = true
+					break
 				}
-				add(stringField(reviewer, "harness"))
-				add(stringField(reviewer, "agent"))
 			}
+			names = append(names, field.name)
+			switch {
+			case strings.EqualFold(field.name, "agent") || strings.EqualFold(field.name, "harness") || strings.EqualFold(field.name, "targetHarness"):
+				if id, ok := field.value.(string); ok {
+					add(id)
+				}
+			case strings.EqualFold(field.name, "agentIds"):
+				if ids, ok := field.value.([]any); ok {
+					for _, item := range ids {
+						if id, ok := item.(string); ok {
+							add(id)
+						}
+					}
+				}
+			}
+			inspectPolicySelections(field.value, add, ambiguous)
+		}
+	case []any:
+		for _, item := range value {
+			inspectPolicySelections(item, add, ambiguous)
 		}
 	}
-	return out
 }
 
 // RestrictEnsureAgentReadinessBody keeps POST /api/v1/agents/readiness/ensure
@@ -105,11 +183,18 @@ func RestrictEnsureAgentReadinessBody(raw []byte) (out []byte, denied []string, 
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		return raw, nil, true
 	}
-	if denied := DisallowedAgentsInCreateOrRoleBody(raw); len(denied) > 0 {
+	denied, ambiguous := InspectCreateOrRoleBody(raw)
+	if ambiguous || len(denied) > 0 {
 		return raw, denied, false
 	}
-	ids, present := payload["agentIds"].([]any)
-	if !present || len(ids) == 0 {
+	idsValue, present := caseInsensitiveJSONField(payload, "agentIds")
+	ids, idsAreArray := idsValue.([]any)
+	if !present || !idsAreArray || len(ids) == 0 {
+		for key := range payload {
+			if strings.EqualFold(key, "agentIds") {
+				delete(payload, key)
+			}
+		}
 		payload["agentIds"] = []string{AllowedAgentPi, AllowedAgentCodex, AllowedAgentOpenCode}
 		b, err := json.Marshal(payload)
 		if err != nil {
@@ -118,6 +203,15 @@ func RestrictEnsureAgentReadinessBody(raw []byte) (out []byte, denied []string, 
 		return b, nil, true
 	}
 	return raw, nil, true
+}
+
+func caseInsensitiveJSONField(payload map[string]any, name string) (any, bool) {
+	for key, value := range payload {
+		if strings.EqualFold(key, name) {
+			return value, true
+		}
+	}
+	return nil, false
 }
 
 func FilterListAgentsResponse(raw []byte) []byte {

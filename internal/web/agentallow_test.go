@@ -44,6 +44,37 @@ func TestDisallowedAgentsInCreateOrRoleBody(t *testing.T) {
 	}
 }
 
+func TestInspectCreateOrRoleBodyMatchesGoFieldNamesAndRejectsDuplicates(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		body      string
+		wantAgent string
+		wantDup   bool
+	}{
+		{name: "canonical allowed", body: `{"harness":"codex"}`},
+		{name: "case-insensitive allowed", body: `{"Harness":"OpenCode"}`},
+		{name: "case-insensitive denied", body: `{"Harness":"cursor"}`, wantAgent: "cursor"},
+		{name: "nested config denied", body: `{"config":{"worker":{"Agent":"cursor"}}}`, wantAgent: "cursor"},
+		{name: "nested reviewer denied", body: `{"config":{"reviewers":[{"Harness":"cursor"}]}}`, wantAgent: "cursor"},
+		{name: "canonical and alias conflict", body: `{"harness":"codex","Harness":"cursor"}`, wantAgent: "cursor", wantDup: true},
+		{name: "exact duplicate last value denied", body: `{"harness":"codex","harness":"cursor"}`, wantAgent: "cursor", wantDup: true},
+		{name: "nested duplicate", body: `{"config":{"worker":{"agent":"pi","Agent":"cursor"}}}`, wantAgent: "cursor", wantDup: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ambiguous := InspectCreateOrRoleBody([]byte(tc.body))
+			if ambiguous != tc.wantDup {
+				t.Fatalf("ambiguous=%v, want %v", ambiguous, tc.wantDup)
+			}
+			if tc.wantAgent == "" && len(got) != 0 {
+				t.Fatalf("unexpected denied agents %v", got)
+			}
+			if tc.wantAgent != "" && (len(got) != 1 || got[0] != tc.wantAgent) {
+				t.Fatalf("denied agents=%v, want [%s]", got, tc.wantAgent)
+			}
+		})
+	}
+}
+
 func TestRestrictEnsureAgentReadinessBody(t *testing.T) {
 	out, denied, ok := RestrictEnsureAgentReadinessBody([]byte(`{"purpose":"display"}`))
 	if !ok || len(denied) != 0 {
@@ -59,6 +90,14 @@ func TestRestrictEnsureAgentReadinessBody(t *testing.T) {
 	out, denied, ok = RestrictEnsureAgentReadinessBody([]byte(`{"purpose":"display","agentIds":["pi"]}`))
 	if !ok || len(denied) != 0 || !strings.Contains(string(out), "pi") {
 		t.Fatalf("pi ensure: %s denied=%v", out, denied)
+	}
+	out, denied, ok = RestrictEnsureAgentReadinessBody([]byte(`{"AgentIds":["codex"]}`))
+	if !ok || len(denied) != 0 || !strings.Contains(string(out), `"codex"`) {
+		t.Fatalf("case-insensitive agentIds: %s denied=%v ok=%v", out, denied, ok)
+	}
+	_, denied, ok = RestrictEnsureAgentReadinessBody([]byte(`{"agentIds":["pi"],"AgentIds":["cursor"]}`))
+	if ok || len(denied) == 0 {
+		t.Fatal("conflicting case-insensitive agentIds must be rejected")
 	}
 }
 

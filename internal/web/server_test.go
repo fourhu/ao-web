@@ -17,6 +17,25 @@ import (
 	"time"
 )
 
+type repeatByteReader struct {
+	remaining int64
+	value     byte
+}
+
+func (r *repeatByteReader) Read(p []byte) (int, error) {
+	if r.remaining <= 0 {
+		return 0, io.EOF
+	}
+	if int64(len(p)) > r.remaining {
+		p = p[:r.remaining]
+	}
+	for i := range p {
+		p[i] = r.value
+	}
+	r.remaining -= int64(len(p))
+	return len(p), nil
+}
+
 func mustURL(t *testing.T, s string) *url.URL {
 	t.Helper()
 	u, err := url.Parse(s)
@@ -701,16 +720,43 @@ func TestReviewerSwitchRetainsWebAgentPolicy(t *testing.T) {
 	var calls int
 	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) { calls++; w.WriteHeader(http.StatusAccepted) })
 	cookie := login(t, srv)
-	allowed := doAuthedJSON(t, srv, cookie, http.MethodPost, "/api/v1/sessions/s/reviews/switch", `{"harness":"codex"}`)
-	if allowed.Code != http.StatusAccepted {
-		t.Fatalf("allowed reviewer switch got %d: %s", allowed.Code, allowed.Body.String())
+	for _, harness := range []string{"pi", "codex", "opencode"} {
+		allowed := doAuthedJSON(t, srv, cookie, http.MethodPost, "/api/v1/sessions/s/reviews/switch", `{"harness":"`+harness+`"}`)
+		if allowed.Code != http.StatusAccepted {
+			t.Fatalf("allowed reviewer switch for %s got %d: %s", harness, allowed.Code, allowed.Body.String())
+		}
 	}
-	denied := doAuthedJSON(t, srv, cookie, http.MethodPost, "/api/v1/sessions/s/reviews/switch", `{"harness":"cursor"}`)
-	if denied.Code != http.StatusForbidden {
-		t.Fatalf("disallowed reviewer switch got %d: %s", denied.Code, denied.Body.String())
+	for _, tc := range []struct {
+		name, body string
+		status     int
+	}{
+		{"canonical disallowed", `{"harness":"cursor"}`, http.StatusForbidden},
+		{"case variant disallowed", `{"Harness":"cursor"}`, http.StatusForbidden},
+		{"nested disallowed", `{"config":{"reviewers":[{"Harness":"cursor"}]}}`, http.StatusForbidden},
+		{"conflicting canonical and alias", `{"harness":"codex","Harness":"cursor"}`, http.StatusBadRequest},
+		{"duplicate key last value", `{"harness":"codex","harness":"cursor"}`, http.StatusBadRequest},
+		{"duplicate key last value allowed", `{"harness":"cursor","harness":"codex"}`, http.StatusBadRequest},
+		{"malformed JSON", `{"harness":`, http.StatusBadRequest},
+	} {
+		got := doAuthedJSON(t, srv, cookie, http.MethodPost, "/api/v1/sessions/fixture/reviews/switch", tc.body)
+		if got.Code != tc.status {
+			t.Errorf("%s: got %d body=%s, want %d", tc.name, got.Code, got.Body.String(), tc.status)
+		}
 	}
-	if calls != 1 {
-		t.Fatalf("expected only allowed reviewer switch to reach daemon, got %d", calls)
+	tooLarge := &repeatByteReader{remaining: int64(maxAgentPolicyBody + 1), value: ' '}
+	oversized := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/fixture/reviews/switch", nil)
+	oversized.Body = io.NopCloser(tooLarge)
+	oversized.ContentLength = int64(maxAgentPolicyBody + 1)
+	oversized.Host = "127.0.0.1:8080"
+	oversized.Header.Set("Origin", "http://127.0.0.1:8080")
+	oversized.AddCookie(cookie)
+	response := httptest.NewRecorder()
+	srv.ServeHTTP(response, oversized)
+	if response.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("oversized reviewer switch: got %d, want 413", response.Code)
+	}
+	if calls != 3 {
+		t.Fatalf("expected only three allowed reviewer switches to reach daemon, got %d", calls)
 	}
 }
 
