@@ -55,6 +55,8 @@ bash scripts/run-daemon.sh --foreground --agent codex \
 
 Each role inherits `--agent` when its independent agent is omitted. The specified agent, model and effort are copied into the corresponding role of each newly registered project, and can be changed in that project's settings. Existing projects keep their saved configuration. Use each selected harness's supported model ID and reasoning effort.
 
+Add standing instructions to new projects with `--orchestrator-rules "Prefer the simplest implementation that satisfies the task. Test the result."`. The instructions are stored in the project's orchestrator rules and included in its system prompt. Project-specific instructions or a project rules file take precedence, and existing projects keep their saved instructions.
+
 Choose the default permission mode for new Codex sessions created through Web:
 
 ```bash
@@ -99,6 +101,7 @@ The embedded renderer remains pinned to v0.15.9. Local project imports, REST req
 | `AO_WEB_ORCHESTRATOR_AGENT` | inherits default agent | Initial orchestrator agent for new projects. |
 | `AO_WEB_ORCHESTRATOR_MODEL` | unset | Initial orchestrator model override for new projects. |
 | `AO_WEB_ORCHESTRATOR_EFFORT` | unset | Initial orchestrator reasoning effort for new projects. |
+| `AO_WEB_ORCHESTRATOR_RULES` | unset | Initial standing instructions for new projects' orchestrators. |
 | `AO_WEB_WORKER_AGENT` | inherits default agent | Initial worker agent for new projects. |
 | `AO_WEB_WORKER_MODEL` | unset | Initial worker model override for new projects. |
 | `AO_WEB_WORKER_EFFORT` | unset | Initial worker reasoning effort for new projects. |

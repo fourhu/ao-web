@@ -11,19 +11,20 @@ import (
 )
 
 type Config struct {
-	ListenAddr          string
-	AOBaseURL           *url.URL
-	PublicURL           *url.URL
-	LoginToken          string
-	SessionSecret       []byte
-	SessionTTL          time.Duration
-	CookieSecure        bool
-	CookieName          string
-	DefaultAgent        string
-	CodexApprovalMode   string
-	DefaultWorker       RoleDefaults
-	DefaultOrchestrator RoleDefaults
-	DefaultReviewer     RoleDefaults
+	ListenAddr               string
+	AOBaseURL                *url.URL
+	PublicURL                *url.URL
+	LoginToken               string
+	SessionSecret            []byte
+	SessionTTL               time.Duration
+	CookieSecure             bool
+	CookieName               string
+	DefaultAgent             string
+	CodexApprovalMode        string
+	DefaultWorker            RoleDefaults
+	DefaultOrchestrator      RoleDefaults
+	DefaultOrchestratorRules string
+	DefaultReviewer          RoleDefaults
 }
 
 func LoadConfigFromEnv() (Config, error) {
@@ -88,19 +89,20 @@ func LoadConfigFromEnv() (Config, error) {
 	}
 
 	cfg := Config{
-		ListenAddr:          listen,
-		AOBaseURL:           aoURL,
-		PublicURL:           publicURL,
-		LoginToken:          loginToken,
-		SessionSecret:       secret,
-		SessionTTL:          ttl,
-		CookieSecure:        cookieSecure,
-		CookieName:          "ao_web_session",
-		DefaultAgent:        defaultAgent,
-		CodexApprovalMode:   codexApprovalMode,
-		DefaultWorker:       readRoleDefaults("WORKER"),
-		DefaultOrchestrator: readRoleDefaults("ORCHESTRATOR"),
-		DefaultReviewer:     readRoleDefaults("REVIEWER"),
+		ListenAddr:               listen,
+		AOBaseURL:                aoURL,
+		PublicURL:                publicURL,
+		LoginToken:               loginToken,
+		SessionSecret:            secret,
+		SessionTTL:               ttl,
+		CookieSecure:             cookieSecure,
+		CookieName:               "ao_web_session",
+		DefaultAgent:             defaultAgent,
+		CodexApprovalMode:        codexApprovalMode,
+		DefaultWorker:            readRoleDefaults("WORKER"),
+		DefaultOrchestrator:      readRoleDefaults("ORCHESTRATOR"),
+		DefaultOrchestratorRules: strings.TrimSpace(os.Getenv("AO_WEB_ORCHESTRATOR_RULES")),
+		DefaultReviewer:          readRoleDefaults("REVIEWER"),
 	}
 	if err := cfg.normalizeRoleDefaults(); err != nil {
 		return Config{}, err

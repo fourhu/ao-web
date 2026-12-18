@@ -18,6 +18,7 @@ usage() {
 Usage: bash scripts/run-daemon.sh --foreground [--port PORT] [--web-port PORT] [--agent AGENT] [--pi-approve]
        [--approve-for-me | --ask-for-approval | --full-access]
        [--orchestrator-agent AGENT] [--orchestrator-model MODEL] [--orchestrator-effort EFFORT]
+       [--orchestrator-rules TEXT]
        [--worker-agent AGENT] [--worker-model MODEL] [--worker-effort EFFORT]
        [--reviewer-agent AGENT] [--reviewer-model MODEL] [--reviewer-effort EFFORT]
        bash scripts/run-daemon.sh serve [--agent AGENT] [--pi-approve] [AO serve options]
@@ -29,6 +30,7 @@ Usage: bash scripts/run-daemon.sh --foreground [--port PORT] [--web-port PORT] [
 --orchestrator-agent sets the default orchestrator for new projects (inherits --agent).
 --orchestrator-model sets its default model.
 --orchestrator-effort sets its default reasoning effort.
+--orchestrator-rules sets standing instructions for new projects' orchestrators.
 --worker-agent, --worker-model and --worker-effort set the worker defaults.
 --reviewer-agent, --reviewer-model and --reviewer-effort set the reviewer defaults.
 --pi-approve automatically trusts project resources in AO-launched Pi sessions.
@@ -155,11 +157,11 @@ run_foreground() {
       --web-port=*) web_port="${1#*=}"; valid_port "$web_port" || die "--web-port requires a valid port." ;;
       --agent) [[ $# -ge 2 && -n "$2" ]] || die "--agent requires an agent."; default_agent="$2"; shift ;;
       --agent=*) default_agent="${1#*=}"; [[ -n "$default_agent" ]] || die "--agent requires an agent." ;;
-      --orchestrator-agent|--orchestrator-model|--orchestrator-effort|--worker-agent|--worker-model|--worker-effort|--reviewer-agent|--reviewer-model|--reviewer-effort)
+      --orchestrator-agent|--orchestrator-model|--orchestrator-effort|--orchestrator-rules|--worker-agent|--worker-model|--worker-effort|--reviewer-agent|--reviewer-model|--reviewer-effort)
         [[ $# -ge 2 ]] || die "$1 requires a value."
         set_role_default "$1" "$2"; shift
         ;;
-      --orchestrator-agent=*|--orchestrator-model=*|--orchestrator-effort=*|--worker-agent=*|--worker-model=*|--worker-effort=*|--reviewer-agent=*|--reviewer-model=*|--reviewer-effort=*)
+      --orchestrator-agent=*|--orchestrator-model=*|--orchestrator-effort=*|--orchestrator-rules=*|--worker-agent=*|--worker-model=*|--worker-effort=*|--reviewer-agent=*|--reviewer-model=*|--reviewer-effort=*)
         set_role_default "${1%%=*}" "${1#*=}"
         ;;
       --pi-approve) export AO_WEB_PI_AUTO_APPROVE=1 ;;

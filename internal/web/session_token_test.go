@@ -113,6 +113,15 @@ func TestLoadConfigWorkerAndReviewerDefaults(t *testing.T) {
 	}
 }
 
+func TestLoadConfigOrchestratorRules(t *testing.T) {
+	t.Setenv("AO_WEB_LOGIN_TOKEN", "unit-test-login")
+	t.Setenv("AO_WEB_ORCHESTRATOR_RULES", " 优先采用最简单的实现。\n确保充分测试。 ")
+	cfg, err := LoadConfigFromEnv()
+	if err != nil || cfg.DefaultOrchestratorRules != "优先采用最简单的实现。\n确保充分测试。" {
+		t.Fatalf("orchestrator rules: got %q, err %v", cfg.DefaultOrchestratorRules, err)
+	}
+}
+
 func TestLoginRejectsOldTokenAfterRotation(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)

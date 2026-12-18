@@ -101,3 +101,37 @@ func TestIndependentProjectRoleDefaults(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultOrchestratorRulesApplyOnlyToNewProjects(t *testing.T) {
+	var forwarded map[string]any
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&forwarded); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	srv.cfg.DefaultOrchestratorRules = "优先采用最简单的实现。\n确保充分测试。"
+	cookie := login(t, srv)
+	for _, tc := range []struct {
+		method, path, body, want string
+	}{
+		{"POST", "/api/v1/projects", `{"path":"/repo"}`, `{"path":"/repo","config":{"orchestratorRules":"优先采用最简单的实现。\n确保充分测试。"}}`},
+		{"POST", "/api/v1/projects", `{"path":"/repo","config":{"orchestratorRules":"Project instructions"}}`, `{"path":"/repo","config":{"orchestratorRules":"Project instructions"}}`},
+		{"POST", "/api/v1/projects", `{"path":"/repo","config":{"orchestratorRulesFile":"instructions.md"}}`, `{"path":"/repo","config":{"orchestratorRulesFile":"instructions.md"}}`},
+		{"POST", "/api/v1/projects", `{"path":"/repo","config":{"orchestratorRules":""}}`, `{"path":"/repo","config":{"orchestratorRules":""}}`},
+		{"PUT", "/api/v1/projects/p1", `{"config":{"orchestratorRules":"Updated instructions"}}`, `{"config":{"orchestratorRules":"Updated instructions"}}`},
+	} {
+		forwarded = nil
+		rr := doAuthedJSON(t, srv, cookie, tc.method, tc.path, tc.body)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("%s %s: status %d: %s", tc.method, tc.path, rr.Code, rr.Body.String())
+		}
+		var want map[string]any
+		if err := json.Unmarshal([]byte(tc.want), &want); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(forwarded, want) {
+			t.Errorf("%s %s got %+v, want %+v", tc.method, tc.body, forwarded, want)
+		}
+	}
+}

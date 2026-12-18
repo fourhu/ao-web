@@ -78,6 +78,7 @@ else:
               "orchestratorAgent": os.getenv("AO_WEB_ORCHESTRATOR_AGENT"),
               "orchestratorModel": os.getenv("AO_WEB_ORCHESTRATOR_MODEL"),
               "orchestratorEffort": os.getenv("AO_WEB_ORCHESTRATOR_EFFORT"),
+              "orchestratorRules": os.getenv("AO_WEB_ORCHESTRATOR_RULES"),
               "workerAgent": os.getenv("AO_WEB_WORKER_AGENT"),
               "workerModel": os.getenv("AO_WEB_WORKER_MODEL"),
               "workerEffort": os.getenv("AO_WEB_WORKER_EFFORT"),
@@ -127,6 +128,7 @@ class ForegroundTest(unittest.TestCase):
             "AO_WEB_ORCHESTRATOR_AGENT": "",
             "AO_WEB_ORCHESTRATOR_MODEL": "",
             "AO_WEB_ORCHESTRATOR_EFFORT": "",
+            "AO_WEB_ORCHESTRATOR_RULES": "",
             "AO_WEB_WORKER_AGENT": "",
             "AO_WEB_WORKER_MODEL": "",
             "AO_WEB_WORKER_EFFORT": "",
@@ -206,6 +208,12 @@ class ForegroundTest(unittest.TestCase):
         self.assertEqual(web["orchestratorAgent"], "codex")
         self.assertEqual(web["orchestratorModel"], "gpt-5.4")
         self.assertEqual(web["orchestratorEffort"], "high")
+
+    def test_foreground_orchestrator_rules_are_passed_as_literal_text(self):
+        rules = "优先采用最简单的实现。\n确保充分测试。"
+        self.launch("--foreground", "--agent", "codex", "--orchestrator-rules", rules)
+        web = self.wait_for_marker("ao-web.json")
+        self.assertEqual(web["orchestratorRules"], rules)
 
     def test_invalid_orchestrator_agent_does_not_start_services(self):
         process = self.launch("--foreground", "--orchestrator-agent", "cursor")

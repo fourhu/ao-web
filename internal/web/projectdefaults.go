@@ -36,7 +36,8 @@ func normalizeRoleDefaults(defaultAgent, role string, defaults RoleDefaults) (Ro
 
 func (s *Server) withProjectRoleDefaults(body []byte) ([]byte, error) {
 	worker, orchestrator, reviewer := s.cfg.DefaultWorker, s.cfg.DefaultOrchestrator, s.cfg.DefaultReviewer
-	if worker.Agent == "" && orchestrator.Agent == "" && reviewer.Agent == "" {
+	rules := s.cfg.DefaultOrchestratorRules
+	if worker.Agent == "" && orchestrator.Agent == "" && reviewer.Agent == "" && rules == "" {
 		return body, nil
 	}
 	var payload map[string]any
@@ -64,6 +65,10 @@ func (s *Server) withProjectRoleDefaults(body []byte) ([]byte, error) {
 	}
 	if reviewer.Agent != "" && !applyReviewerDefaults(config, reviewer) {
 		return body, nil
+	}
+	if rules != "" && config["orchestratorRules"] == nil &&
+		(config["orchestratorRulesFile"] == nil || config["orchestratorRulesFile"] == "") {
+		config["orchestratorRules"] = rules
 	}
 	return json.Marshal(payload)
 }
