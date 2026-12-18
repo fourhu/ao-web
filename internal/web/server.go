@@ -34,6 +34,9 @@ func NewServer(cfg Config) (*Server, error) {
 		return nil, err
 	}
 	cfg.DefaultAgent = defaultAgent
+	if err := validateCodexApprovalMode(cfg.CodexApprovalMode); err != nil {
+		return nil, err
+	}
 
 	p := httputil.NewSingleHostReverseProxy(cfg.AOBaseURL)
 	origDirector := p.Director
@@ -78,7 +81,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		serveLoginPage(w, r)
 		return
 	}
-	if serveUI(w, r, s.cfg.DefaultAgent) {
+	if serveUI(w, r, s.cfg.DefaultAgent, s.cfg.CodexApprovalMode) {
 		return
 	}
 
@@ -139,6 +142,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp := r.Clone(r.Context())
 	rp.URL = cloneURL(r.URL)
 	rp.Host = ""
+	if r.Method == http.MethodGet && r.URL.Path == "/api/v1/agents/chat/permission-modes" {
+		for _, agent := range strings.Split(r.URL.Query().Get("agents"), ",") {
+			if strings.TrimSpace(agent) != "" && !IsAllowedWebAgent(agent) {
+				http.Error(w, "agent not allowed", http.StatusForbidden)
+				return
+			}
+		}
+	}
 	if isAgentPolicyPath(r.Method, r.URL.Path) {
 		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 		_ = r.Body.Close()
@@ -155,6 +166,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			body = rewritten
 		} else if denied := DisallowedAgentsInCreateOrRoleBody(body); len(denied) > 0 {
 			http.Error(w, "agent not allowed", http.StatusForbidden)
+			return
+		}
+		body, err = s.withCodexApprovalDefault(r, body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
@@ -204,7 +220,7 @@ func (s *Server) allowedPathAndMethod(method, p string) bool {
 		if isExactProjectItemPath(p) || isProjectReadPath(p) {
 			return true
 		}
-		if isAgentModelsPath(p) || isAgentAccountSessionPath(p) || isAgentUpdateAdvisoryPath(p) || p == "/api/v1/agents/accounts" || p == "/api/v1/agents/chat/unavailable" || isAutomationRunsPath(p) {
+		if isAgentModelsPath(p) || isAgentAccountSessionPath(p) || isAgentUpdateAdvisoryPath(p) || p == "/api/v1/agents/accounts" || p == "/api/v1/agents/chat/unavailable" || p == "/api/v1/agents/chat/permission-modes" || isAutomationRunsPath(p) {
 			return true
 		}
 		if tail, ok := sessionPathTail(p); ok {

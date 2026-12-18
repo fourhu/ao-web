@@ -89,6 +89,7 @@ func TestAuthenticatedUIReceivesRuntimeDefaultAgent(t *testing.T) {
 	for _, agent := range []string{"pi", "codex", "opencode"} {
 		cfg := srv.cfg
 		cfg.DefaultAgent = agent
+		cfg.CodexApprovalMode = "auto"
 		configured, err := NewServer(cfg)
 		if err != nil {
 			t.Fatal(err)
@@ -102,6 +103,9 @@ func TestAuthenticatedUIReceivesRuntimeDefaultAgent(t *testing.T) {
 			configured.ServeHTTP(rr, req)
 			if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `<meta name="ao-web-default-agent" content="`+agent+`">`) {
 				t.Fatalf("runtime default agent %s at %s: status=%d", agent, path, rr.Code)
+			}
+			if !strings.Contains(rr.Body.String(), `<meta name="ao-web-codex-approval-mode" content="auto">`) {
+				t.Fatal("index is missing the runtime Codex approval mode")
 			}
 			if rr.Header().Get("Cache-Control") != "no-store" || rr.Header().Get("Content-Security-Policy") == "" {
 				t.Fatal("index must retain CSP and no-store")

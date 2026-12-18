@@ -54,6 +54,21 @@ func TestLoadConfigDefaultAgent(t *testing.T) {
 	}
 }
 
+func TestLoadConfigCodexApprovalMode(t *testing.T) {
+	t.Setenv("AO_WEB_LOGIN_TOKEN", "unit-test-login")
+	for _, mode := range []string{"", "auto", "accept-edits", "default", "unsupported"} {
+		t.Setenv("AO_WEB_CODEX_APPROVAL_MODE", mode)
+		cfg, err := LoadConfigFromEnv()
+		if mode == "unsupported" {
+			if err == nil {
+				t.Fatal("invalid approval mode must fail")
+			}
+		} else if err != nil || cfg.CodexApprovalMode != mode {
+			t.Fatalf("approval mode: got %q, err=%v, want %q", cfg.CodexApprovalMode, err, mode)
+		}
+	}
+}
+
 func TestLoginRejectsOldTokenAfterRotation(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)

@@ -4,6 +4,7 @@ import {
 	agentLabel,
 	hasAgentCapability,
 } from "@aoagents/product-ui";
+import type { ApprovalMode } from "../types/conversation";
 
 const configuredWebAgents = new Set(
 	(import.meta.env.VITE_AO_WEB_VISIBLE_AGENTS ?? "pi,codex,opencode")
@@ -19,6 +20,12 @@ export function getWebDefaultAgent(): string | undefined {
 		? document.querySelector<HTMLMetaElement>('meta[name="ao-web-default-agent"]')?.content
 		: undefined;
 	return agent === "codex" || agent === "opencode" ? agent : "pi";
+}
+
+export function getWebCodexApprovalMode(agentId: string): ApprovalMode | undefined {
+	if (agentId !== "codex" || import.meta.env.VITE_AO_WEB !== "1" || typeof document === "undefined") return undefined;
+	const mode = document.querySelector<HTMLMetaElement>('meta[name="ao-web-codex-approval-mode"]')?.content;
+	return mode === "auto" || mode === "accept-edits" || mode === "default" ? mode : undefined;
 }
 
 /** Web-only visibility filter; desktop builds retain the full upstream catalog. */

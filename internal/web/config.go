@@ -11,20 +11,25 @@ import (
 )
 
 type Config struct {
-	ListenAddr    string
-	AOBaseURL     *url.URL
-	PublicURL     *url.URL
-	LoginToken    string
-	SessionSecret []byte
-	SessionTTL    time.Duration
-	CookieSecure  bool
-	CookieName    string
-	DefaultAgent  string
+	ListenAddr        string
+	AOBaseURL         *url.URL
+	PublicURL         *url.URL
+	LoginToken        string
+	SessionSecret     []byte
+	SessionTTL        time.Duration
+	CookieSecure      bool
+	CookieName        string
+	DefaultAgent      string
+	CodexApprovalMode string
 }
 
 func LoadConfigFromEnv() (Config, error) {
 	defaultAgent, err := normalizeDefaultAgent(getenvDefault("AO_WEB_DEFAULT_AGENT", getenvDefault("AO_AGENT", AllowedAgentPi)))
 	if err != nil {
+		return Config{}, err
+	}
+	codexApprovalMode := os.Getenv("AO_WEB_CODEX_APPROVAL_MODE")
+	if err := validateCodexApprovalMode(codexApprovalMode); err != nil {
 		return Config{}, err
 	}
 	listen := getenvDefault("AO_WEB_LISTEN", "127.0.0.1:8080")
@@ -80,16 +85,26 @@ func LoadConfigFromEnv() (Config, error) {
 	}
 
 	return Config{
-		ListenAddr:    listen,
-		AOBaseURL:     aoURL,
-		PublicURL:     publicURL,
-		LoginToken:    loginToken,
-		SessionSecret: secret,
-		SessionTTL:    ttl,
-		CookieSecure:  cookieSecure,
-		CookieName:    "ao_web_session",
-		DefaultAgent:  defaultAgent,
+		ListenAddr:        listen,
+		AOBaseURL:         aoURL,
+		PublicURL:         publicURL,
+		LoginToken:        loginToken,
+		SessionSecret:     secret,
+		SessionTTL:        ttl,
+		CookieSecure:      cookieSecure,
+		CookieName:        "ao_web_session",
+		DefaultAgent:      defaultAgent,
+		CodexApprovalMode: codexApprovalMode,
 	}, nil
+}
+
+func validateCodexApprovalMode(mode string) error {
+	switch mode {
+	case "", "auto", "accept-edits", "default":
+		return nil
+	default:
+		return fmt.Errorf("invalid AO_WEB_CODEX_APPROVAL_MODE %q (expected auto, accept-edits or default)", mode)
+	}
 }
 
 func normalizeDefaultAgent(agent string) (string, error) {

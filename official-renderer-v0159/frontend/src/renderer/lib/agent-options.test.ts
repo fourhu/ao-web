@@ -1,4 +1,4 @@
-import { AGENT_OPTIONS, agentLabel, isWebAgentVisible } from "./agent-options";
+import { AGENT_OPTIONS, agentLabel, getWebCodexApprovalMode, isWebAgentVisible } from "./agent-options";
 
 describe("AGENT_OPTIONS", () => {
 	it("offers fx as a spawn harness exactly once", () => {
@@ -29,5 +29,20 @@ describe("AGENT_OPTIONS", () => {
 		expect(isWebAgentVisible("claude-code")).toBe(false);
 		expect(isWebAgentVisible("opencode-v2")).toBe(false);
 		vi.unstubAllEnvs();
+	});
+
+	it.each(["auto", "accept-edits", "default"])("reads the runtime Codex permission default %s", (mode) => {
+		vi.stubEnv("VITE_AO_WEB", "1");
+		const meta = document.createElement("meta");
+		meta.name = "ao-web-codex-approval-mode";
+		meta.content = mode;
+		document.head.append(meta);
+		try {
+			expect(getWebCodexApprovalMode("codex")).toBe(mode);
+			expect(getWebCodexApprovalMode("pi")).toBeUndefined();
+		} finally {
+			meta.remove();
+			vi.unstubAllEnvs();
+		}
 	});
 });

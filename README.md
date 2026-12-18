@@ -44,6 +44,16 @@ bash scripts/run-daemon.sh --foreground --agent codex --web-port 8090
 
 `--agent` accepts `pi` (default), `codex`, and `opencode`. It configures the daemon and the Web defaults for new projects and standalone sessions. Existing projects retain their configured agents, and the Web agent picker still offers the supported alternatives. Install and authenticate the chosen CLI locally before launching sessions. When starting the services separately, pass the same `AO_WEB_DEFAULT_AGENT` environment variable to both the launcher and Web process (or set `AO_AGENT`).
 
+Choose the default permission mode for new Codex sessions created through Web:
+
+```bash
+bash scripts/run-daemon.sh --foreground --agent codex --approve-for-me
+bash scripts/run-daemon.sh --foreground --agent codex --ask-for-approval
+bash scripts/run-daemon.sh --foreground --agent codex --full-access
+```
+
+`--approve-for-me` uses Codex's automatic approval reviewer within the workspace-write sandbox; potentially unsafe requests may still ask for confirmation. `--ask-for-approval` uses the workspace-write sandbox with user approval, and `--full-access` permits unrestricted filesystem and network access without approval prompts. These are mutually exclusive startup defaults for new Codex sessions. An explicit per-session permission choice takes precedence. When Web runs separately, use `AO_WEB_CODEX_APPROVAL_MODE=auto`, `accept-edits`, or `default`.
+
 For Pi versions supporting the `project_trust` extension event (tested with Pi 1.10.0), opt in to automatic project trust for AO sessions:
 
 ```bash
@@ -75,6 +85,7 @@ The embedded renderer remains pinned to v0.15.9. Local project imports, REST req
 | `AO_WEB_LISTEN` | `127.0.0.1:8080` | Bind address. |
 | `AO_WEB_AO_URL` | `http://127.0.0.1:3001` | AO daemon. `http` only. |
 | `AO_WEB_DEFAULT_AGENT` | `pi` | Default agent for new projects and standalone sessions. Also accepts `codex` or `opencode`; falls back to `AO_AGENT` if set. |
+| `AO_WEB_CODEX_APPROVAL_MODE` | unset | New Codex session permission default. Values `auto` (Approve for me), `accept-edits` (Ask for approval), and `default` (Full access). |
 | `AO_WEB_PUBLIC_URL` | empty | Public origin used for Host/Origin checks when you are not on loopback. |
 | `AO_WEB_LOGIN_TOKEN` | required | Shared login secret. Not an AO account token. |
 | `AO_WEB_SESSION_SECRET` | random each start | base64, at least 32 bytes after decode. Unset means restart drops cookies. |

@@ -73,7 +73,8 @@ if tool == "ao":
 else:
     record = {"pid": os.getpid(), "listen": os.environ["AO_WEB_LISTEN"],
               "ao": os.environ["AO_WEB_AO_URL"],
-              "defaultAgent": os.getenv("AO_WEB_DEFAULT_AGENT")}
+              "defaultAgent": os.getenv("AO_WEB_DEFAULT_AGENT"),
+              "codexApprovalMode": os.getenv("AO_WEB_CODEX_APPROVAL_MODE")}
 
 def stop(signum, frame):
     (state / (tool + ".stopped")).touch()
@@ -113,6 +114,7 @@ class ForegroundTest(unittest.TestCase):
             "AO_WEB_PI_AUTO_APPROVE": "0",
             "AO_WEB_DEFAULT_AGENT": "",
             "AO_AGENT": "",
+            "AO_WEB_CODEX_APPROVAL_MODE": "",
             "PI_CODING_AGENT_DIR": str(self.state / "pi-agent"),
         }
         self.trust_extension = self.state / "pi-agent" / "extensions" / "ao-web-project-trust.ts"
@@ -178,6 +180,21 @@ class ForegroundTest(unittest.TestCase):
         self.assertEqual(web["defaultAgent"], "codex")
         self.assertEqual(ao["defaultAgent"], "codex")
 
+    def test_foreground_codex_approval_options(self):
+        for flag, expected in [("--approve-for-me", "auto"), ("--ask-for-approval", "accept-edits"), ("--full-access", "default")]:
+            with self.subTest(flag=flag):
+                process = self.launch("--foreground", "--agent", "codex", flag)
+                web = self.wait_for_marker("ao-web.json")
+                self.assertEqual(web["codexApprovalMode"], expected)
+                process.terminate()
+                self.assertEqual(process.wait(timeout=5), 143)
+                (self.state / "ao-web.json").unlink()
+                (self.state / "ao.json").unlink()
+
+    def test_conflicting_codex_approval_options_are_rejected(self):
+        process = self.launch("--foreground", "--agent", "codex", "--approve-for-me", "--full-access")
+        self.assertNotEqual(process.wait(timeout=5), 0)
+        self.assertFalse((self.state / "ao.json").exists())
     def test_serve_agent_option_is_consumed(self):
         process = self.launch("serve", "--agent=codex", "--port", "3002", AO_TEST_DIRECT="1")
         self.assertEqual(process.wait(timeout=5), 0)

@@ -16,6 +16,7 @@ unset AO_API_KEY
 usage() {
   cat <<'EOF'
 Usage: bash scripts/run-daemon.sh --foreground [--port PORT] [--web-port PORT] [--agent AGENT] [--pi-approve]
+       [--approve-for-me | --ask-for-approval | --full-access]
        bash scripts/run-daemon.sh serve [--agent AGENT] [--pi-approve] [AO serve options]
 
 --foreground starts AO and ao-web together. Ctrl+C stops both.
@@ -23,6 +24,9 @@ Usage: bash scripts/run-daemon.sh --foreground [--port PORT] [--web-port PORT] [
 --web-port overrides the port in AO_WEB_LISTEN (default 127.0.0.1:8080).
 --agent sets the default to pi, codex or opencode (default pi).
 --pi-approve automatically trusts project resources in AO-launched Pi sessions.
+--approve-for-me uses Codex automatic approval review for new Web sessions.
+--ask-for-approval uses Codex workspace sandbox with manual approval.
+--full-access uses Codex full filesystem and network access without approvals.
 EOF
 }
 
@@ -119,7 +123,7 @@ wait_for_ao() {
 }
 
 run_foreground() {
-  local ao_port="${AO_PORT:-3001}" web_port="" default_agent="" root status
+  local ao_port="${AO_PORT:-3001}" web_port="" default_agent="" codex_approval="" root status
   local stopped_re='"state"[[:space:]]*:[[:space:]]*"(stopped|stale)"'
   AO_PID=
   WEB_PID=
@@ -136,6 +140,14 @@ run_foreground() {
       --agent) [[ $# -ge 2 && -n "$2" ]] || die "--agent requires an agent."; default_agent="$2"; shift ;;
       --agent=*) default_agent="${1#*=}"; [[ -n "$default_agent" ]] || die "--agent requires an agent." ;;
       --pi-approve) export AO_WEB_PI_AUTO_APPROVE=1 ;;
+      --approve-for-me|--ask-for-approval|--full-access)
+        [[ -z "$codex_approval" ]] || die "Choose only one Codex approval option."
+        case "$1" in
+          --approve-for-me) codex_approval=auto ;;
+          --ask-for-approval) codex_approval=accept-edits ;;
+          --full-access) codex_approval=default ;;
+        esac
+        ;;
       -h|--help) usage; return ;;
       *) die "Unknown foreground option: $1" ;;
     esac
@@ -144,6 +156,11 @@ run_foreground() {
 
   valid_port "$ao_port" || die "Invalid AO port: $ao_port"
   configure_default_agent "$default_agent"
+  export AO_WEB_CODEX_APPROVAL_MODE="${codex_approval:-${AO_WEB_CODEX_APPROVAL_MODE:-}}"
+  case "$AO_WEB_CODEX_APPROVAL_MODE" in
+    ""|auto|accept-edits|default) ;;
+    *) die "Invalid AO_WEB_CODEX_APPROVAL_MODE: $AO_WEB_CODEX_APPROVAL_MODE." ;;
+  esac
   export AO_PORT="$ao_port"
   export AO_WEB_AO_URL="http://127.0.0.1:$AO_PORT"
   export AO_WEB_LISTEN="${AO_WEB_LISTEN:-127.0.0.1:8080}"

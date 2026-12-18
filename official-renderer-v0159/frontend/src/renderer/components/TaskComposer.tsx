@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RequiredAgentField } from "./CreateProjectAgentSheet";
 import type { ApprovalMode, ChatModel, TurnSettings } from "../types/conversation";
-import { AGENT_OPTIONS, agentLabel, getWebDefaultAgent } from "../lib/agent-options";
+import { AGENT_OPTIONS, agentLabel, getWebDefaultAgent, getWebCodexApprovalMode } from "../lib/agent-options";
 import { CHAT_SWITCH_TARGETS } from "../lib/agent-switch-targets";
 import type { components } from "../../api/schema";
 import { apiClient, apiErrorCode, apiErrorMessage } from "../lib/api-client";
@@ -1038,15 +1038,16 @@ export function useTaskLaunch({ projectId, hostId }: {
 	const permissionDiscovery = useChatPermissionModesQuery(hostId, usesChatPermissions ? selectedAgent : undefined);
 	const chatPermissionModes = permissionDiscovery.data?.get(selectedAgent);
 	const projectPermissions = projectConfig?.worker?.agentConfig?.permissions ?? projectConfig?.agentConfig?.permissions;
-	const wantedApproval = approvalMode ?? (isCloudProject ? "bypass-permissions" : APPROVAL_MODES.includes(projectPermissions as ApprovalMode) ? projectPermissions as ApprovalMode : "auto");
+	const configuredCodexApproval = !hostId && !isCloudProject ? getWebCodexApprovalMode(selectedAgent) : undefined;
+	const wantedApproval = approvalMode ?? configuredCodexApproval ?? (isCloudProject ? "bypass-permissions" : APPROVAL_MODES.includes(projectPermissions as ApprovalMode) ? projectPermissions as ApprovalMode : "auto");
 	// An inherited or stale choice cannot invent an ACP mode. Use the agent's
 	// normal approval behavior when it has no alternatives, never implicitly bypass.
 	// Keep the chosen policy intact so switching back restores it.
 	const usesNativePermissions = usesChatPermissions && chatPermissionModes?.length === 1 && chatPermissionModes[0] === "default";
-	const effectiveApproval = usesNativePermissions ? "default" : wantedApproval;
+	const effectiveApproval = usesNativePermissions && !configuredCodexApproval ? "default" : wantedApproval;
 	// Preserve omission so the daemon can apply project and harness defaults.
 	// Only a default-only catalog needs a correction in the launch payload.
-	const launchApproval = usesNativePermissions ? "default" : approvalMode;
+	const launchApproval = usesNativePermissions && !configuredCodexApproval ? "default" : approvalMode ?? configuredCodexApproval;
 	// With no provider default for the reported levels AO picks one, shows it as
 	// selected, and sends it, so the picker matches what the task runs with.
 	const aoDefaultEffort = requiresTuiFallback ? undefined : fallbackEffort(effortOptions, implicitEffort);

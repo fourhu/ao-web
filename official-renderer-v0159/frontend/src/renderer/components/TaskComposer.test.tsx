@@ -4873,6 +4873,37 @@ describe("useTaskLaunch on the new chat page", () => {
 });
 
 describe("Chat launch permission capability boundary", () => {
+	it.each(["auto", "accept-edits", "default"] as const)("sends the Web runtime Codex permission default %s and honors explicit choices", async (mode) => {
+		vi.stubEnv("VITE_AO_WEB", "1");
+		const meta = document.createElement("meta");
+		meta.name = "ao-web-codex-approval-mode";
+		meta.content = mode;
+		document.head.append(meta);
+		try {
+			h.agentCatalog = { agents: [agentReadiness("codex", "Codex")] };
+			h.get.mockImplementation(async (path: string) => {
+				if (path === "/api/v1/settings") return { data: { defaultSessionMode: "chat", chatHarnesses: ["codex"] } };
+				if (path.includes("/models")) return { data: { models: [], allowCustom: true, selectionMode: "text" } };
+				return { data: { status: "ok", project: { id: "proj-1", config: { worker: { agent: "codex", agentConfig: { permissions: "bypass-permissions" } } } } } };
+			});
+			h.post.mockResolvedValue({ data: { workerId: "proj-1-1" } });
+			let task!: ReturnType<typeof useTaskLaunch>;
+			function Launcher() { task = useTaskLaunch({ projectId: "proj-1" }); return null; }
+			render(<Wrap><Launcher /></Wrap>);
+			await waitFor(() => expect(task.canSubmit).toBe(true));
+			await waitFor(() => expect(task.agent.value).toBe("codex"));
+			expect(task.turnSettings.approvalMode).toBe(mode);
+			await act(async () => { await task.launch("use configured policy"); });
+			expect(h.post).toHaveBeenCalledWith("/api/v1/orchestrators/delegate", expect.objectContaining({ body: expect.objectContaining({ approvalMode: mode }) }));
+			act(() => task.chooseTurnSettings({ ...task.turnSettings, approvalMode: "bypass-permissions" }));
+			await act(async () => { await task.launch("explicit policy"); });
+			expect(h.post).toHaveBeenLastCalledWith("/api/v1/orchestrators/delegate", expect.objectContaining({ body: expect.objectContaining({ approvalMode: "bypass-permissions" }) }));
+		} finally {
+			meta.remove();
+			vi.unstubAllEnvs();
+		}
+	});
+
 	it.each(["proj-1", "__standalone__"])("preserves Unreal's omitted harness policy for direct and replay launches in %s", async (projectId) => {
 		h.realPermissionDiscovery = true;
 		h.agentCatalog = { agents: [agentReadiness("unreal-agent", "Unreal Agent")] };

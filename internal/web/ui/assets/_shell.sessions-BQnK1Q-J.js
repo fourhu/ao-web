@@ -1,0 +1,1 @@
+import{xf as e}from"./label-DURjBFH_.js";import{Wn as t}from"./index-DBMf-pEe.js";var n=e();function r(){return(0,n.jsx)(t,{})}export{r as component};

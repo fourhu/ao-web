@@ -159,7 +159,7 @@ func FilterWebAgentCatalogJSON(raw []byte) []byte {
 		}
 		payload[key] = filtered
 	}
-	for _, key := range []string{"authorized", "installed", "supported", "agents", "plans"} {
+	for _, key := range []string{"authorized", "installed", "supported", "agents", "plans", "unavailable"} {
 		filterKey(key, false)
 	}
 	filterKey("jobs", true)
@@ -222,7 +222,7 @@ func isAgentCatalogFilterPath(method, p string) bool {
 		"/api/v1/agents/installers",
 		"/api/v1/agents/auth-plans",
 		"/api/v1/agents/install-jobs",
-		"/api/v1/agents/chat/unavailable":
+		"/api/v1/agents/chat/unavailable", "/api/v1/agents/chat/permission-modes":
 		return true
 	default:
 		return false

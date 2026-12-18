@@ -43,7 +43,7 @@ func extractCSPMeta(data []byte) string {
 	return html.UnescapeString(string(match[1]))
 }
 
-func serveUI(w http.ResponseWriter, r *http.Request, defaultAgent string) bool {
+func serveUI(w http.ResponseWriter, r *http.Request, defaultAgent, codexApprovalMode string) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
 	}
@@ -72,6 +72,9 @@ func serveUI(w http.ResponseWriter, r *http.Request, defaultAgent string) bool {
 			w.Header().Set("Content-Security-Policy", csp)
 		}
 		meta := `<head><meta name="ao-web-default-agent" content="` + html.EscapeString(defaultAgent) + `">`
+		if codexApprovalMode != "" {
+			meta += `<meta name="ao-web-codex-approval-mode" content="` + html.EscapeString(codexApprovalMode) + `">`
+		}
 		data = bytes.Replace(data, []byte("<head>"), []byte(meta), 1)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
