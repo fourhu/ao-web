@@ -1,0 +1,185 @@
+"""Exercise foreground process ownership without starting real AO or Go."""
+
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+
+LAUNCHER = Path(__file__).with_name("run-daemon.sh")
+FAKE_TOOLS = r'''
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import sys
+import time
+
+state = Path(os.environ["AO_TEST_STATE"])
+tool = Path(sys.argv[0]).name
+if tool == "go":
+    if os.environ.get("AO_TEST_BUILD_WAIT"):
+        def stop_build(signum, frame):
+            (state / "build.stopped").touch()
+            sys.exit(0)
+
+        signal.signal(signal.SIGTERM, stop_build)
+        (state / "build.json").write_text(json.dumps({"pid": os.getpid()}))
+        while True:
+            time.sleep(0.05)
+    binary = Path(sys.argv[sys.argv.index("-o") + 1])
+    shutil.copy2(sys.argv[0], binary)
+    sys.exit(0)
+
+if tool == "ao" and sys.argv[1:] == ["status", "--json"]:
+    if os.environ.get("AO_TEST_EXISTING"):
+        print(json.dumps({"state": "ready", "pid": 123, "port": 3001}))
+    elif (state / "ao.json").exists():
+        print((state / "ao.json").read_text())
+    else:
+        print(json.dumps({"state": "stopped"}))
+    sys.exit(0)
+
+if tool == "ao":
+    assert sys.argv[1:3] == ["serve", "--foreground"]
+    if os.environ.get("AO_TEST_AO_FAIL"):
+        sys.exit(17)
+    record = {"state": "ready", "pid": os.getpid(), "port": int(sys.argv[4]),
+              "hasWebToken": bool(os.getenv("AO_WEB_LOGIN_TOKEN")),
+              "telemetry": os.getenv("AO_TELEMETRY_REMOTE")}
+else:
+    record = {"pid": os.getpid(), "listen": os.environ["AO_WEB_LISTEN"],
+              "ao": os.environ["AO_WEB_AO_URL"]}
+
+def stop(signum, frame):
+    (state / (tool + ".stopped")).touch()
+    sys.exit(0)
+
+signal.signal(signal.SIGTERM, stop)
+signal.signal(signal.SIGINT, stop)
+pending = state / (tool + ".tmp")
+pending.write_text(json.dumps(record))
+pending.replace(state / (tool + ".json"))
+if tool == "ao-web" and os.environ.get("AO_TEST_WEB_FAIL"):
+    sys.exit(23)
+while True:
+    time.sleep(0.05)
+'''
+
+
+class ForegroundTest(unittest.TestCase):
+    def setUp(self):
+        self.sandbox = tempfile.TemporaryDirectory()
+        self.addCleanup(self.sandbox.cleanup)
+        self.state = Path(self.sandbox.name)
+        for name in ("ao", "go"):
+            command = self.state / name
+            command.write_text(f"#!{sys.executable}\n" + FAKE_TOOLS)
+            command.chmod(0o755)
+        self.env = {
+            **os.environ,
+            "PATH": str(self.state) + os.pathsep + os.environ["PATH"],
+            "AO_TEST_STATE": str(self.state),
+            "AO_WEB_LOGIN_TOKEN": "launcher-test",
+            "AO_PORT": "3001",
+            "AO_WEB_LISTEN": "127.0.0.1:8080",
+            "AO_TELEMETRY_REMOTE": "posthog",
+        }
+
+    def launch(self, *args, **env):
+        process = subprocess.Popen(
+            ["/bin/bash", str(LAUNCHER), *args],
+            env={**self.env, **env},
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        self.addCleanup(self.stop_process, process)
+        return process
+
+    def stop_process(self, process):
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+    def wait_for_marker(self, name):
+        marker = self.state / name
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if marker.is_file():
+                return json.loads(marker.read_text())
+            time.sleep(0.05)
+        self.fail(f"{marker.name} was not written")
+
+    def test_terminate_stops_both_and_uses_selected_ports(self):
+        process = self.launch("--foreground", "--port", "3002", "--web-port", "8090")
+        web = self.wait_for_marker("ao-web.json")
+        ao = json.loads((self.state / "ao.json").read_text())
+        self.assertEqual(ao["port"], 3002)
+        self.assertEqual(ao["telemetry"], "off")
+        self.assertFalse(ao["hasWebToken"])
+        self.assertEqual(web["listen"], "127.0.0.1:8090")
+        self.assertEqual(web["ao"], "http://127.0.0.1:3002")
+        process.terminate()
+        self.assertEqual(process.wait(timeout=5), 143)
+        self.assertTrue((self.state / "ao.stopped").exists())
+        self.assertTrue((self.state / "ao-web.stopped").exists())
+
+    def test_interrupt_stops_both_for_serve_alias(self):
+        process = self.launch("serve", "--foreground", AO_PORT="3003", AO_WEB_LISTEN="0.0.0.0:8100")
+        web = self.wait_for_marker("ao-web.json")
+        self.assertEqual(web["listen"], "0.0.0.0:8100")
+        self.assertEqual(web["ao"], "http://127.0.0.1:3003")
+        process.send_signal(signal.SIGINT)
+        self.assertEqual(process.wait(timeout=5), 130)
+        self.assertTrue((self.state / "ao.stopped").exists())
+        self.assertTrue((self.state / "ao-web.stopped").exists())
+
+    def test_existing_ao_is_left_alone(self):
+        process = self.launch("--foreground", AO_TEST_EXISTING="1")
+        self.assertNotEqual(process.wait(timeout=5), 0)
+        self.assertFalse((self.state / "ao.json").exists())
+        self.assertFalse((self.state / "ao-web.json").exists())
+
+    def test_invalid_web_port_does_not_start_services(self):
+        process = self.launch("--foreground", "--web-port", "65536")
+        self.assertNotEqual(process.wait(timeout=5), 0)
+        self.assertFalse((self.state / "ao.json").exists())
+        self.assertFalse((self.state / "ao-web.json").exists())
+
+    def test_web_failure_stops_ao(self):
+        process = self.launch("--foreground", AO_TEST_WEB_FAIL="1")
+        self.assertEqual(process.wait(timeout=5), 23)
+        self.assertTrue((self.state / "ao.stopped").exists())
+
+    def test_ao_failure_does_not_start_web(self):
+        process = self.launch("--foreground", AO_TEST_AO_FAIL="1")
+        self.assertNotEqual(process.wait(timeout=5), 0)
+        self.assertFalse((self.state / "ao-web.json").exists())
+
+    def test_stop_while_building_does_not_start_services(self):
+        process = self.launch("--foreground", AO_TEST_BUILD_WAIT="1")
+        self.wait_for_marker("build.json")
+        process.terminate()
+        self.assertEqual(process.wait(timeout=5), 143)
+        self.assertTrue((self.state / "build.stopped").exists())
+        self.assertFalse((self.state / "ao.json").exists())
+        self.assertFalse((self.state / "ao-web.json").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

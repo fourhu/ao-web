@@ -20,9 +20,23 @@ Container image notes: [`deploy/openshell/README.md`](deploy/openshell/README.md
 
 ## Run
 
-If you normally start AO with `ao serve`, run `bash scripts/run-daemon.sh serve`. It starts AO in the background as usual. Add `--foreground` to keep it in the terminal. The launcher disables usage analytics, error reporting and the AO Cloud control plane. If a daemon is already running for the same data directory, stop it with `ao stop` before relaunching so it picks up the environment. The container uses the same launcher in daemon mode.
+Start AO and the Web server in a single terminal:
 
-In another terminal, start ao-web.
+```bash
+bash scripts/run-daemon.sh --foreground
+```
+
+The script prompts for a Web login token unless `AO_WEB_LOGIN_TOKEN` is already set. Open http://127.0.0.1:8080 and use that token. Press Ctrl+C to stop both services. If a daemon is already running for the same data directory, stop it with `ao stop` before launching this mode.
+
+To select different ports, run:
+
+```bash
+bash scripts/run-daemon.sh --foreground --port 3002 --web-port 8090
+```
+
+`--port` sets the AO daemon port. `--web-port` sets the Web port, and the launcher automatically connects Web to the selected daemon. You can also set `AO_PORT` and `AO_WEB_LISTEN` in the environment, including the listen address for Web. The launcher disables usage analytics, error reporting and the AO Cloud control plane.
+
+To run the services separately, launch AO with `bash scripts/run-daemon.sh serve` and start Web in another terminal:
 
 ```bash
 read -rs -p "Web login token: " AO_WEB_LOGIN_TOKEN; echo
@@ -30,7 +44,7 @@ export AO_WEB_LOGIN_TOKEN
 go run ./cmd/ao-web
 ```
 
-Open http://127.0.0.1:8080 and type the same token. The local folder picker browses the daemon's filesystem. Container deployments can select paths that are mounted in the container.
+The local folder picker browses the daemon's filesystem. Container deployments can select paths that are mounted in the container. The container uses the same launcher in daemon mode.
 
 The Web interface disables AO Cloud, usage analytics, error reporting, diagnostic uploads and automatic external web page previews. Agent chat uses the model provider you configure.
 
@@ -60,6 +74,7 @@ ADO PATs belong to the OpenShell provider. This process never takes them.
 go test -race ./internal/web ./cmd/ao-web
 go vet ./internal/web ./cmd/ao-web
 go build -o /tmp/ao-web ./cmd/ao-web
+python3 scripts/run-daemon_test.py
 bash scripts/verify-embedded-ui.sh
 ```
 
