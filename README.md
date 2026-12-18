@@ -20,7 +20,7 @@ Container image notes: [`deploy/openshell/README.md`](deploy/openshell/README.md
 
 ## Run
 
-Start the daemon in one terminal with `bash scripts/run-daemon.sh`. The script disables usage analytics, error reporting and the AO Cloud control plane for that daemon. The container uses the same launcher. If you manage the daemon separately, apply the script's environment variables to its service and restart it.
+If you normally start AO with `ao serve`, run `bash scripts/run-daemon.sh serve`. It starts AO in the background as usual. Add `--foreground` to keep it in the terminal. The launcher disables usage analytics, error reporting and the AO Cloud control plane. If a daemon is already running for the same data directory, stop it with `ao stop` before relaunching so it picks up the environment. The container uses the same launcher in daemon mode.
 
 In another terminal, start ao-web.
 

@@ -10,4 +10,8 @@ export AO_TELEMETRY_REMOTE=off
 export AO_TELEMETRY_EVENTS=off
 export AO_SENTRY_DSN=
 
+if [[ "${1:-}" == serve ]]; then
+  exec ao "$@"
+fi
+
 exec ao daemon "$@"
