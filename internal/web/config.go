@@ -26,6 +26,8 @@ type Config struct {
 	DefaultOrchestrator      RoleDefaults
 	DefaultOrchestratorRules string
 	DefaultReviewer          RoleDefaults
+	EnableAccountManagement  bool
+	EnableSCMNetwork         bool
 }
 
 func LoadConfigFromEnv() (Config, error) {
@@ -112,6 +114,8 @@ func LoadConfigFromEnv() (Config, error) {
 		DefaultOrchestrator:      readRoleDefaults("ORCHESTRATOR"),
 		DefaultOrchestratorRules: strings.TrimSpace(os.Getenv("AO_WEB_ORCHESTRATOR_RULES")),
 		DefaultReviewer:          readRoleDefaults("REVIEWER"),
+		EnableAccountManagement:  os.Getenv("AO_WEB_ENABLE_ACCOUNT_MANAGEMENT") == "1",
+		EnableSCMNetwork:         os.Getenv("AO_WEB_ENABLE_SCM_NETWORK") == "1",
 	}
 	if err := cfg.normalizeRoleDefaults(); err != nil {
 		return Config{}, err

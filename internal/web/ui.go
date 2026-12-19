@@ -72,6 +72,8 @@ func serveUI(w http.ResponseWriter, r *http.Request, cfg Config) bool {
 			w.Header().Set("Content-Security-Policy", csp)
 		}
 		meta := `<head><meta name="ao-web-default-agent" content="` + html.EscapeString(cfg.DefaultAgent) + `">`
+		meta += `<meta name="ao-web-enable-account-management" content="` + boolMeta(cfg.EnableAccountManagement) + `">`
+		meta += `<meta name="ao-web-enable-scm-network" content="` + boolMeta(cfg.EnableSCMNetwork) + `">`
 		if cfg.CodexApprovalMode != "" {
 			meta += `<meta name="ao-web-codex-approval-mode" content="` + html.EscapeString(cfg.CodexApprovalMode) + `">`
 		}
@@ -91,4 +93,11 @@ func serveUI(w http.ResponseWriter, r *http.Request, cfg Config) bool {
 	}
 	http.FileServerFS(sub).ServeHTTP(w, r.WithContext(r.Context()))
 	return true
+}
+
+func boolMeta(value bool) string {
+	if value {
+		return "true"
+	}
+	return "false"
 }

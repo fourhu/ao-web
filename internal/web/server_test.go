@@ -192,6 +192,145 @@ func TestAuthenticatedUIReceivesRuntimeDefaultAgent(t *testing.T) {
 	}
 }
 
+func TestRuntimeCapabilitiesAreFixedBooleanMeta(t *testing.T) {
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) { t.Fatal("UI must be served locally") })
+	for _, enabled := range []bool{false, true} {
+		cfg := srv.cfg
+		cfg.EnableAccountManagement, cfg.EnableSCMNetwork = enabled, enabled
+		configured, err := NewServer(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cookie := login(t, configured)
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Host = "127.0.0.1:8080"
+		req.AddCookie(cookie)
+		rr := httptest.NewRecorder()
+		configured.ServeHTTP(rr, req)
+		want := "false"
+		if enabled {
+			want = "true"
+		}
+		for _, name := range []string{"ao-web-enable-account-management", "ao-web-enable-scm-network"} {
+			if !strings.Contains(rr.Body.String(), `<meta name="`+name+`" content="`+want+`">`) {
+				t.Errorf("missing %s=%s", name, want)
+			}
+		}
+	}
+}
+
+func TestSensitiveRouteGatesDefaultOffAndOptInExact(t *testing.T) {
+	srv, _ := newTestServer(t, http.NotFound)
+	cases := []struct {
+		method, path        string
+		accounts, scm, want bool
+	}{
+		{http.MethodGet, "/api/v1/agents/codex/auth/providers", true, false, true},
+		{http.MethodPost, "/api/v1/agents/codex/auth/operations", true, false, true},
+		{http.MethodGet, "/api/v1/agents/cursor/auth/providers", true, false, false},
+		{http.MethodGet, "/api/v1/agents/codex/auth/providers/extra", true, false, false},
+		{http.MethodPost, "/api/v1/agents/codex/auth/operations/x/code", true, false, true},
+		{http.MethodDelete, "/api/v1/agents/provider-keys/OPENAI_API_KEY", true, false, true},
+		{http.MethodGet, "/api/v1/prs/12/stack", false, true, true},
+		{http.MethodPost, "/api/v1/prs/12/merge", false, true, true},
+		{http.MethodPost, "/api/v1/prs/12/merge/extra", false, true, false},
+		{http.MethodPost, "/api/v1/system/github-auth/terminal", false, true, true},
+		{http.MethodGet, "/api/cloud/v1/me", true, true, false},
+	}
+	for _, tc := range cases {
+		for _, enabled := range []bool{false, true} {
+			cfg := srv.cfg
+			cfg.EnableAccountManagement = tc.accounts && enabled
+			cfg.EnableSCMNetwork = tc.scm && enabled
+			configured, err := NewServer(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := tc.want && enabled
+			if got := configured.allowedPathAndMethod(tc.method, tc.path); got != want {
+				t.Errorf("%s %s enabled=%v got=%v want=%v", tc.method, tc.path, enabled, got, want)
+			}
+		}
+	}
+}
+
+func TestAccountManagementRequiresSafePublicTransport(t *testing.T) {
+	for _, tc := range []struct {
+		public  string
+		secure  bool
+		wantErr bool
+	}{
+		{"http://example.test", false, true},
+		{"https://example.test", false, true},
+		{"https://example.test", true, false},
+		{"http://127.0.0.1:8080", false, false},
+	} {
+		cfg := Config{AOBaseURL: mustURL(t, "http://127.0.0.1:3001"), EnableAccountManagement: true, CookieSecure: tc.secure}
+		if tc.public != "" {
+			cfg.PublicURL = mustURL(t, tc.public)
+		}
+		_, err := NewServer(cfg)
+		if (err != nil) != tc.wantErr {
+			t.Errorf("public=%q secure=%v err=%v wantErr=%v", tc.public, tc.secure, err, tc.wantErr)
+		}
+	}
+}
+
+func TestRetainedLocalRouteProxyAndSensitiveNoForward(t *testing.T) {
+	var calls []string
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		calls = append(calls, r.Method+" "+r.URL.Path+" "+string(body))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"accepted":true}`))
+	})
+	cookie := login(t, srv)
+	const origin = "http://127.0.0.1:8080"
+	paths := []struct{ method, path, body string }{
+		{http.MethodGet, "/api/v1/reviews/r1/conversation", ""},
+		{http.MethodGet, "/api/v1/conversations/c1/find?query=needle", ""},
+		{http.MethodPost, "/api/v1/sessions/s1/stop-turn", ""},
+		{http.MethodGet, "/api/v1/session-import", ""},
+		{http.MethodDelete, "/api/v1/task-preparations/t1", ""},
+	}
+	for _, tc := range paths {
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+		req.Host = "127.0.0.1:8080"
+		req.Header.Set("Origin", origin)
+		req.AddCookie(cookie)
+		rr := httptest.NewRecorder()
+		srv.ServeHTTP(rr, req)
+		if rr.Code != http.StatusAccepted || rr.Body.String() != `{"accepted":true}` {
+			t.Errorf("%s %s passthrough status=%d body=%s", tc.method, tc.path, rr.Code, rr.Body.String())
+		}
+	}
+	denied := httptest.NewRequest(http.MethodPost, "/api/v1/agents/codex/auth/operations", strings.NewReader(`{"method":"login"}`))
+	denied.Host = "127.0.0.1:8080"
+	denied.Header.Set("Origin", origin)
+	denied.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, denied)
+	if rr.Code != http.StatusNotFound || len(calls) != len(paths) {
+		t.Fatalf("default sensitive route status=%d calls=%v", rr.Code, calls)
+	}
+	cfg := srv.cfg
+	cfg.EnableAccountManagement = true
+	enabled, err := NewServer(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/agents/codex/auth/operations", strings.NewReader(`{"method":"login"}`))
+	request.Host = "127.0.0.1:8080"
+	request.Header.Set("Origin", origin)
+	request.AddCookie(cookie)
+	rr = httptest.NewRecorder()
+	enabled.ServeHTTP(rr, request)
+	if rr.Code != http.StatusAccepted || len(calls) != len(paths)+1 {
+		t.Fatalf("opt-in sensitive route status=%d calls=%v", rr.Code, calls)
+	}
+}
+
 func TestFormLoginRedirectsAndSetsCookie(t *testing.T) {
 	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -643,6 +782,25 @@ func TestConfiguredPublicOriginRequiresConfiguredAuthority(t *testing.T) {
 	}
 }
 
+func TestConfiguredLoopbackPublicOriginCanonicalizationAndScheme(t *testing.T) {
+	for _, tc := range []struct {
+		public, host, origin string
+		want                 bool
+	}{
+		{"https://EXAMPLE.com:443", "example.com:443", "https://example.com", true},
+		{"https://EXAMPLE.com:443", "EXAMPLE.com:443", "https://EXAMPLE.com:443", true},
+		{"https://127.0.0.1:8443", "127.0.0.1:8443", "http://127.0.0.1:8443", false},
+	} {
+		publicURL := mustURL(t, tc.public)
+		s := &Server{cfg: Config{PublicURL: publicURL}, publicHost: publicURL.Host, publicOrigin: "https://" + publicURL.Host}
+		r := httptest.NewRequest(http.MethodPost, "/", nil)
+		r.Host = tc.host
+		if got := s.trustedOriginForRequest(r, tc.origin); got != tc.want {
+			t.Errorf("host=%s origin=%s got=%v want=%v", tc.host, tc.origin, got, tc.want)
+		}
+	}
+}
+
 func TestLocalRouteAllowlistExactMethods(t *testing.T) {
 	s := &Server{}
 	cases := []struct {
@@ -667,7 +825,7 @@ func TestLocalRouteAllowlistExactMethods(t *testing.T) {
 		{http.MethodPost, "/api/v1/sessions/s/reviews/restore", true},
 		{http.MethodPost, "/api/v1/sessions/s/reviews/comments/resolve", true},
 		{http.MethodPost, "/api/v1/sessions/s/reviews/submit", false},
-		{http.MethodPost, "/api/v1/sessions/s/reviews/rerequest", false},
+		{http.MethodPost, "/api/v1/sessions/s/reviews/rerequest", true},
 		{http.MethodPost, "/api/v1/sessions/s/conversation/side-chats", true},
 		{http.MethodGet, "/api/v1/sessions/s/conversation/side-chats/id", true},
 		{http.MethodGet, "/api/v1/sessions/s/conversation/side-chats/id/events", true},
@@ -684,6 +842,22 @@ func TestLocalRouteAllowlistExactMethods(t *testing.T) {
 		{http.MethodPatch, "/api/v1/settings/version-refresh", false},
 		{http.MethodPatch, "/api/v1/settings/cloud", false},
 		{http.MethodPost, "/api/v1/mobile/push", false},
+		{http.MethodGet, "/api/v1/reviews/r1/conversation", true},
+		{http.MethodGet, "/api/v1/reviews/r1/conversation/models", true},
+		{http.MethodPatch, "/api/v1/reviews/r1/conversation/settings", true},
+		{http.MethodPost, "/api/v1/reviews/r1/conversation/messages", true},
+		{http.MethodPost, "/api/v1/reviews/r1/conversation/approvals/a1/resolve", true},
+		{http.MethodGet, "/api/v1/reviews/r1/conversation/unknown", false},
+		{http.MethodGet, "/api/v1/conversations/c1/find", true},
+		{http.MethodPost, "/api/v1/conversations/c1/find", false},
+		{http.MethodPost, "/api/v1/sessions/s1/stop-turn", true},
+		{http.MethodGet, "/api/v1/session-import", true},
+		{http.MethodPost, "/api/v1/session-import", true},
+		{http.MethodPost, "/api/v1/sessions/cleanup", true},
+		{http.MethodPut, "/api/v1/sessions/s1/interface-transition/t1/notice-acknowledgement", true},
+		{http.MethodDelete, "/api/v1/task-preparations/token", true},
+		{http.MethodPost, "/api/v1/agents/provider-keys/name/check", false},
+		{http.MethodPost, "/api/v1/prs/1/merge", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
@@ -743,7 +917,7 @@ func TestReviewAttachmentAndSideChatRoutesProxyOnlyExactMethods(t *testing.T) {
 	if rr.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated upload got %d", rr.Code)
 	}
-	for _, path := range []string{"/api/v1/attachment-uploads/anything", "/api/v1/sessions/s/conversation/side-chats/side/events/extra", "/api/v1/sessions/s/reviews/kill-extra", "/api/v1/sessions/s/reviews/comments/resolve/extra", "/api/v1/sessions/s/reviews/rerequest"} {
+	for _, path := range []string{"/api/v1/attachment-uploads/anything", "/api/v1/sessions/s/conversation/side-chats/side/events/extra", "/api/v1/sessions/s/reviews/kill-extra", "/api/v1/sessions/s/reviews/comments/resolve/extra"} {
 		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`))
 		req.Host = "127.0.0.1:8080"
 		req.Header.Set("Origin", "http://127.0.0.1:8080")
@@ -1280,6 +1454,52 @@ func TestConversationRouteStillWhitelistedStrictly(t *testing.T) {
 
 	if rr.Code != http.StatusNotFound {
 		t.Fatalf("expected 404, got %d", rr.Code)
+	}
+}
+
+func TestMainConversationRetainedRoutesProxyOnlyExactMethods(t *testing.T) {
+	var calls []string
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	})
+	cookie := login(t, srv)
+	const session = "/api/v1/sessions/s1/conversation"
+	cases := []struct {
+		method, path string
+		want         int
+	}{
+		{http.MethodGet, session + "/turns/t1/rollback", http.StatusOK},
+		{http.MethodPost, session + "/turns/t1/rollback", http.StatusOK},
+		{http.MethodPost, session + "/turns/t1/retry", http.StatusOK},
+		{http.MethodPost, session + "/turns/t1/edit", http.StatusOK},
+		{http.MethodPost, session + "/turns/t1/steer", http.StatusOK},
+		{http.MethodPost, session + "/turns/t1/cancel", http.StatusOK},
+		{http.MethodPost, session + "/turns/t1/queue", http.StatusOK},
+		{http.MethodPost, session + "/turns/t1/queue/edit", http.StatusOK},
+		{http.MethodPost, session + "/queue/reorder", http.StatusOK},
+		{http.MethodPost, session + "/branches/b1/activate", http.StatusOK},
+		{http.MethodGet, session + "/turns/t1/rollback/extra", http.StatusNotFound},
+		{http.MethodDelete, session + "/turns/t1/rollback", http.StatusNotFound},
+		{http.MethodPost, session + "/branches/../activate", http.StatusNotFound},
+	}
+	for _, tc := range cases {
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(`{"text":"fixture"}`))
+		if strings.Contains(tc.path, "/../") {
+			req.URL.Path = tc.path
+		}
+		req.Host = "127.0.0.1:8080"
+		req.Header.Set("Origin", "http://127.0.0.1:8080")
+		req.AddCookie(cookie)
+		rr := httptest.NewRecorder()
+		srv.ServeHTTP(rr, req)
+		if rr.Code != tc.want {
+			t.Errorf("%s %s status=%d, want %d", tc.method, tc.path, rr.Code, tc.want)
+		}
+	}
+	if len(calls) != 10 {
+		t.Fatalf("upstream calls=%v, want exactly 10 allowed calls", calls)
 	}
 }
 

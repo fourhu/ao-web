@@ -34,6 +34,20 @@ func NewServer(cfg Config) (*Server, error) {
 	if cfg.AOBaseURL == nil {
 		return nil, errors.New("AO base URL is required")
 	}
+	if cfg.EnableAccountManagement {
+		if cfg.PublicURL != nil && cfg.PublicURL.Scheme != "https" && !isLoopbackHost(cfg.PublicURL.Host) {
+			return nil, errors.New("account management requires HTTPS for a public origin")
+		}
+		if cfg.PublicURL != nil && cfg.PublicURL.Scheme == "https" && !cfg.CookieSecure {
+			return nil, errors.New("account management on a public HTTPS origin requires secure session cookies")
+		}
+		if cfg.PublicURL == nil && cfg.ListenAddr != "" {
+			host, _, err := net.SplitHostPort(cfg.ListenAddr)
+			if err != nil || !isLoopbackHost(host) {
+				return nil, errors.New("account management requires loopback listen or configured HTTPS public origin")
+			}
+		}
+	}
 	defaultAgent, err := normalizeDefaultAgent(cfg.DefaultAgent)
 	if err != nil {
 		return nil, err
@@ -249,6 +263,18 @@ func (s *Server) proxyFilteredAgentsList(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) allowedPathAndMethod(method, p string) bool {
+	if !safePathSegments(strings.Split(strings.Trim(p, "/"), "/")) {
+		return false
+	}
+	if isAccountManagementRoute(method, p) {
+		return s.cfg.EnableAccountManagement
+	}
+	if isSCMNetworkRoute(method, p) {
+		return s.cfg.EnableSCMNetwork
+	}
+	if isRetainedLocalExactRoute(method, p) {
+		return true
+	}
 	if method == http.MethodGet {
 		switch p {
 		case "/api/v1/projects", "/api/v1/sessions",
@@ -346,6 +372,202 @@ func (s *Server) allowedPathAndMethod(method, p string) bool {
 		case http.MethodDelete:
 			return len(tail) == 0 || (len(tail) == 1 && (tail[0] == "pin" || tail[0] == "interface-transition"))
 		}
+	}
+	return false
+}
+
+func isAccountManagementRoute(method, p string) bool {
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	if len(parts) >= 4 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "agents" && IsAllowedWebAgent(parts[3]) {
+		tail := parts[4:]
+		if len(tail) == 2 && tail[0] == "auth" && tail[1] == "providers" {
+			return method == http.MethodGet
+		}
+		if len(tail) == 2 && tail[0] == "auth" && tail[1] == "operations" {
+			return method == http.MethodPost
+		}
+		if len(tail) == 3 && tail[0] == "auth" && tail[1] == "operations" && tail[2] != "" {
+			return method == http.MethodGet || method == http.MethodDelete
+		}
+		if len(tail) == 4 && tail[0] == "auth" && tail[1] == "operations" && tail[2] != "" && (tail[3] == "actions" || tail[3] == "code") {
+			return method == http.MethodPost
+		}
+		if len(tail) == 1 && (tail[0] == "auth" || tail[0] == "logout" || tail[0] == "probe" || tail[0] == "verify") {
+			return method == http.MethodPost
+		}
+	}
+	if p == "/api/v1/agents/refresh" {
+		return method == http.MethodPost
+	}
+	if p == "/api/v1/agents/provider-keys" {
+		return method == http.MethodGet
+	}
+	if len(parts) == 5 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "agents" && parts[3] == "provider-keys" && parts[4] != "" {
+		return method == http.MethodDelete
+	}
+	if len(parts) == 6 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "agents" && parts[3] == "provider-keys" && parts[4] != "" && parts[5] == "check" {
+		return method == http.MethodPost
+	}
+	if p == "/api/v1/agents/accounts/usage" {
+		return method == http.MethodGet
+	}
+	if p == "/api/v1/agents/accounts/login" || p == "/api/v1/agents/accounts/api-keys" {
+		return method == http.MethodPost
+	}
+	if len(parts) >= 5 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "agents" && parts[3] == "accounts" && parts[4] != "" {
+		tail := parts[5:]
+		if len(tail) == 1 && tail[0] == "login" {
+			return method == http.MethodPost
+		}
+		if len(tail) == 2 && tail[0] == "api-key" {
+			return method == http.MethodPut
+		}
+		if len(tail) == 1 && tail[0] == "default" {
+			return method == http.MethodPost
+		}
+		if len(tail) == 1 && tail[0] == "reset-credit" {
+			return method == http.MethodPost
+		}
+		if len(tail) == 0 {
+			return method == http.MethodDelete
+		}
+	}
+	if p == "/api/v1/settings/account-handoff" {
+		return method == http.MethodPatch
+	}
+	if len(parts) == 6 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "agents" && parts[3] == "accounts" && parts[4] == "sessions" && parts[5] != "" {
+		return method == http.MethodPut
+	}
+	return false
+}
+
+func isSCMNetworkRoute(method, p string) bool {
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	if len(parts) == 4 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "prs" && parts[3] != "" {
+		return method == http.MethodGet
+	}
+	if len(parts) == 5 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "prs" && parts[3] != "" {
+		switch parts[4] {
+		case "details", "state", "merge", "dequeue", "comments":
+			return method == http.MethodPost
+		case "stack":
+			return method == http.MethodGet || method == http.MethodPost
+		case "attachment-access":
+			return method == http.MethodGet
+		}
+	}
+	if len(parts) == 6 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "prs" && parts[3] != "" && parts[4] == "stack" && parts[5] == "merge" {
+		return method == http.MethodPost
+	}
+	if len(parts) == 7 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "sessions" && parts[3] != "" && parts[4] == "pr" && parts[5] != "" && parts[6] == "file" {
+		return method == http.MethodGet
+	}
+	if len(parts) == 8 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "sessions" && parts[3] != "" && parts[4] == "pr" && parts[5] != "" && parts[6] == "file" && parts[7] == "revision" {
+		return method == http.MethodGet
+	}
+	if p == "/api/v1/github/status" || p == "/api/v1/system/github-auth" {
+		return method == http.MethodGet
+	}
+	if p == "/api/v1/system/github-auth/terminal" {
+		return method == http.MethodPost
+	}
+	return false
+}
+
+// isRetainedLocalExactRoute covers renderer-backed operations on local AO
+// state. Provider credentials and SCM network actions remain excluded.
+func isRetainedLocalExactRoute(method, p string) bool {
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	if len(parts) >= 3 && parts[0] == "api" && parts[1] == "v1" {
+		switch p {
+		case "/api/v1/conversations/search", "/api/v1/search/sessions", "/api/v1/search/index-status", "/api/v1/terminal-shells", "/api/v1/terminal-shells/check":
+			return method == http.MethodGet
+		case "/api/v1/session-import":
+			return method == http.MethodGet || method == http.MethodPost
+		case "/api/v1/sessions/cleanup":
+			return method == http.MethodPost
+		}
+		if len(parts) == 5 && parts[2] == "conversations" && parts[3] != "" && (parts[4] == "find" || parts[4] == "find-window") {
+			return method == http.MethodGet
+		}
+		if len(parts) == 4 && parts[2] == "task-preparations" && parts[3] != "" {
+			return method == http.MethodDelete
+		}
+		if len(parts) == 5 && parts[2] == "reviews" && parts[3] != "" && parts[4] == "conversation" {
+			return method == http.MethodGet
+		}
+		if len(parts) == 6 && parts[2] == "reviews" && parts[3] != "" && parts[4] == "conversation" && parts[5] == "models" {
+			return method == http.MethodGet
+		}
+		if len(parts) == 1 {
+			return false
+		}
+	}
+	if len(parts) >= 5 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "reviews" && parts[3] != "" && parts[4] == "conversation" {
+		tail := parts[5:]
+		if len(tail) == 0 {
+			return method == http.MethodGet
+		}
+		if len(tail) == 1 && tail[0] == "models" {
+			return method == http.MethodGet
+		}
+		if len(tail) == 1 && tail[0] == "settings" {
+			return method == http.MethodPatch
+		}
+		if len(tail) == 1 && (tail[0] == "messages" || tail[0] == "interrupt") {
+			return method == http.MethodPost
+		}
+		if len(tail) == 3 && (tail[0] == "approvals" || tail[0] == "inputs") && tail[1] != "" && tail[2] == "resolve" {
+			return method == http.MethodPost
+		}
+	}
+	if len(parts) >= 4 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "sessions" && parts[3] != "" {
+		tail := parts[4:]
+		if len(tail) == 1 && tail[0] == "stop-turn" {
+			return method == http.MethodPost
+		}
+		if len(tail) == 2 && tail[0] == "renders" && tail[1] != "" {
+			return method == http.MethodGet
+		}
+		if len(tail) == 3 && tail[0] == "renders" && tail[1] != "" && tail[2] == "artifact" {
+			return method == http.MethodPost
+		}
+		if len(tail) == 1 && tail[0] == "artifact-versions" {
+			return method == http.MethodGet
+		}
+		if len(tail) == 2 && tail[0] == "artifact-versions" && tail[1] != "" {
+			return method == http.MethodGet
+		}
+		if len(tail) == 2 && tail[0] == "artifact-versions" && (tail[1] == "sync" || tail[1] == "restore") {
+			return method == http.MethodPost
+		}
+		if len(tail) == 1 && tail[0] == "artifact-events" {
+			return method == http.MethodGet
+		}
+		if len(tail) == 1 && tail[0] == "artifact-files" {
+			return method == http.MethodPut || method == http.MethodDelete || method == http.MethodGet
+		}
+		if len(tail) >= 2 && tail[0] == "artifact-files" && safePathSegments(tail[1:]) {
+			return method == http.MethodGet
+		}
+		if len(tail) == 2 && tail[0] == "pr" && (tail[1] == "file" || tail[1] == "file/revision") {
+			return method == http.MethodGet
+		}
+		if len(tail) == 3 && tail[0] == "interface-transition" && tail[1] != "" && tail[2] == "notice-acknowledgement" {
+			return method == http.MethodPut
+		}
+		if len(tail) == 1 && (tail[0] == "auto-inject-ci" || tail[0] == "auto-inject-review" || tail[0] == "merge-policy") {
+			return method == http.MethodPatch
+		}
+		if len(tail) == 1 && tail[0] == "auto-review" {
+			return method == http.MethodPut
+		}
+		if len(tail) == 2 && tail[0] == "reviews" && tail[1] == "rerequest" {
+			return method == http.MethodPost
+		}
+	}
+	if len(parts) == 6 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "desktop" && parts[3] == "sessions" && parts[4] != "" && parts[5] == "artifacts" {
+		return method == http.MethodGet
 	}
 	return false
 }
@@ -522,6 +744,9 @@ func allowedSessionGetTail(tail []string) bool {
 				return true
 			}
 		}
+		if len(tail) == 4 && tail[1] == "turns" && tail[2] != "" && tail[3] == "rollback" {
+			return true
+		}
 	}
 	if len(tail) == 2 && tail[0] == "workspace" {
 		switch tail[1] {
@@ -589,9 +814,24 @@ func allowedSessionPostTail(tail []string) bool {
 	if len(tail) >= 1 && tail[0] == "conversation" {
 		if len(tail) == 2 {
 			switch tail[1] {
-			case "messages", "steer", "interrupt", "steer-or-send", "prompt-suggestion", "compact":
+			case "messages", "steer", "interrupt", "steer-or-send", "prompt-suggestion", "compact", "queue":
 				return true
 			}
+		}
+		if len(tail) == 3 && tail[1] == "queue" && tail[2] == "reorder" {
+			return true
+		}
+		if len(tail) == 4 && tail[1] == "turns" && tail[2] != "" {
+			switch tail[3] {
+			case "rollback", "retry", "edit", "steer", "cancel", "queue":
+				return true
+			}
+		}
+		if len(tail) == 5 && tail[1] == "turns" && tail[2] != "" && tail[3] == "queue" && tail[4] == "edit" {
+			return true
+		}
+		if len(tail) == 4 && tail[1] == "branches" && tail[2] != "" && tail[3] == "activate" {
+			return true
 		}
 		if len(tail) == 3 && tail[1] == "file-references" && tail[2] == "resolve" {
 			return true
@@ -819,14 +1059,40 @@ func (s *Server) trustedOriginForRequest(r *http.Request, origin string) bool {
 	if err != nil || port < 1 || port > 65535 {
 		return false
 	}
-	if s.publicOrigin != "" && origin == s.publicOrigin && equalAuthority(r.Host, s.publicHost, scheme) && equalAuthority(u.Host, r.Host, scheme) {
-		return true
+	if s.publicOrigin != "" && equalAuthority(r.Host, s.publicHost, s.cfg.PublicURL.Scheme) {
+		return canonicalOrigin(scheme, u.Host) == canonicalOrigin(s.cfg.PublicURL.Scheme, s.publicHost)
 	}
 	requestScheme := "http"
 	if r.TLS != nil {
 		requestScheme = "https"
 	}
 	return scheme == requestScheme && equalAuthority(u.Host, r.Host, scheme) && isLoopbackHost(r.Host)
+}
+
+func canonicalOrigin(scheme, authority string) string {
+	scheme = strings.ToLower(scheme)
+	host := authority
+	port := ""
+	if h, p, err := net.SplitHostPort(authority); err == nil {
+		host, port = h, p
+	} else if strings.HasPrefix(authority, "[") && strings.HasSuffix(authority, "]") {
+		host = strings.Trim(authority, "[]")
+	}
+	host = strings.ToLower(strings.Trim(host, "[]"))
+	if port == "" {
+		port = effectivePort(scheme, "")
+	}
+	if port == effectivePort(scheme, "") {
+		port = ""
+	}
+	authority = host
+	if strings.Contains(host, ":") {
+		authority = "[" + host + "]"
+	}
+	if port != "" {
+		authority = net.JoinHostPort(host, port)
+	}
+	return scheme + "://" + authority
 }
 
 func effectivePort(scheme, port string) string {
