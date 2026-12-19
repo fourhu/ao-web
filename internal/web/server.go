@@ -414,6 +414,9 @@ func isAccountManagementRoute(method, p string) bool {
 	if p == "/api/v1/agents/accounts/login" || p == "/api/v1/agents/accounts/api-keys" {
 		return method == http.MethodPost
 	}
+	if len(parts) == 7 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "agents" && parts[3] == "accounts" && parts[4] == "login" && parts[5] != "" && (parts[6] == "verify" || parts[6] == "cancel") {
+		return method == http.MethodPost
+	}
 	if len(parts) >= 5 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "agents" && parts[3] == "accounts" && parts[4] != "" {
 		tail := parts[5:]
 		if len(tail) == 1 && tail[0] == "login" {

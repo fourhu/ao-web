@@ -230,6 +230,9 @@ func TestSensitiveRouteGatesDefaultOffAndOptInExact(t *testing.T) {
 		{http.MethodGet, "/api/v1/agents/cursor/auth/providers", true, false, false},
 		{http.MethodGet, "/api/v1/agents/codex/auth/providers/extra", true, false, false},
 		{http.MethodPost, "/api/v1/agents/codex/auth/operations/x/code", true, false, true},
+		{http.MethodPost, "/api/v1/agents/accounts/login/op1/verify", true, false, true},
+		{http.MethodPost, "/api/v1/agents/accounts/login/op1/cancel", true, false, true},
+		{http.MethodPost, "/api/v1/agents/accounts/login/op1/other", true, false, false},
 		{http.MethodDelete, "/api/v1/agents/provider-keys/OPENAI_API_KEY", true, false, true},
 		{http.MethodGet, "/api/v1/prs/12/stack", false, true, true},
 		{http.MethodPost, "/api/v1/prs/12/merge", false, true, true},
@@ -328,6 +331,42 @@ func TestRetainedLocalRouteProxyAndSensitiveNoForward(t *testing.T) {
 	enabled.ServeHTTP(rr, request)
 	if rr.Code != http.StatusAccepted || len(calls) != len(paths)+1 {
 		t.Fatalf("opt-in sensitive route status=%d calls=%v", rr.Code, calls)
+	}
+	cfg.EnableSCMNetwork = true
+	scmEnabled, err := NewServer(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request = httptest.NewRequest(http.MethodPost, "/api/v1/prs/42/merge", strings.NewReader(`{"prUrl":"https://fixture.invalid/owner/repo/pull/42","expectedHeadSha":"deadbeef"}`))
+	request.Host = "127.0.0.1:8080"
+	request.Header.Set("Origin", origin)
+	request.AddCookie(cookie)
+	rr = httptest.NewRecorder()
+	scmEnabled.ServeHTTP(rr, request)
+	if rr.Code != http.StatusAccepted || len(calls) != len(paths)+2 || !strings.Contains(calls[len(calls)-1], `"expectedHeadSha":"deadbeef"`) {
+		t.Fatalf("opt-in SCM fake request status=%d calls=%v", rr.Code, calls)
+	}
+	for _, tc := range []struct {
+		authenticated bool
+		origin        string
+		want          int
+	}{
+		{false, origin, http.StatusUnauthorized}, {true, "https://elsewhere.invalid", http.StatusForbidden},
+	} {
+		request = httptest.NewRequest(http.MethodPost, "/api/v1/prs/42/merge", strings.NewReader(`{}`))
+		request.Host = "127.0.0.1:8080"
+		request.Header.Set("Origin", tc.origin)
+		if tc.authenticated {
+			request.AddCookie(cookie)
+		}
+		rr = httptest.NewRecorder()
+		scmEnabled.ServeHTTP(rr, request)
+		if rr.Code != tc.want {
+			t.Errorf("SCM auth/origin status=%d want=%d", rr.Code, tc.want)
+		}
+	}
+	if len(calls) != len(paths)+2 {
+		t.Fatalf("rejected SCM requests reached fake upstream: %v", calls)
 	}
 }
 

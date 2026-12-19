@@ -1,0 +1,1 @@
+import{z as e}from"./index-DjQMLlOG.js";var t=e;export{t as errorComponent};

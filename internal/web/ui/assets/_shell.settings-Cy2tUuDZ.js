@@ -1,1 +1,0 @@
-import{a as e}from"./chunk-Cyuzqnbw.js";import{Cl as t}from"./label-DRnPZ5zH.js";import{t as n}from"./react-Bi8cP4Js.js";import{Kn as r}from"./index-BmvmBYEc.js";var i=e(n());function a(){let e=r(),n=t(e=>e.openGlobalSettings);return(0,i.useEffect)(()=>{n(),e({to:`/`,replace:!0})},[e,n]),null}export{a as component};
