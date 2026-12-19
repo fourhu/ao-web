@@ -1,1 +1,0 @@
-import{Ju as e,Sf as t}from"./label-jggfFv12.js";import{V as n}from"./index-DGHR-_y1.js";import{t as r}from"./SessionsBoard-tt6KEY1h.js";var i=t();function a(){let{hostId:t,projectId:a}=n.useParams();return(0,i.jsx)(r,{hostId:t,projectId:a},e({host:t,id:a}))}export{a as component};

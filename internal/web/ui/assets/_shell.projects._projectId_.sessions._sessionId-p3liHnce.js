@@ -1,1 +1,0 @@
-import{z as e}from"./index-DGHR-_y1.js";var t=e;export{t as errorComponent};

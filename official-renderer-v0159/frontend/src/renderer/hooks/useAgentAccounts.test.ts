@@ -1,5 +1,19 @@
-import { describe, expect, it } from "vitest";
-import { agentAccountLabel, agentAccountName, oneRowPerLogin, withoutSameLogins } from "./useAgentAccounts";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook } from "@testing-library/react";
+import { createElement } from "react";
+import type { PropsWithChildren } from "react";
+import { describe, expect, it, vi } from "vitest";
+import { agentAccountLabel, agentAccountName, oneRowPerLogin, useAgentAccountUsage, useAgentAccounts, withoutSameLogins } from "./useAgentAccounts";
+
+const { getMock } = vi.hoisted(() => ({ getMock: vi.fn() }));
+vi.mock("../lib/host-clients", () => ({ clientForSessionHost: () => ({ GET: getMock }) }));
+
+async function flushQueries() {
+	await act(async () => {
+		await Promise.resolve();
+		await Promise.resolve();
+	});
+}
 
 const cli = { id: "device-claude", sameLoginAs: "acct-a" };
 const a = { id: "acct-a" };
@@ -98,5 +112,55 @@ describe("agentAccountName", () => {
 	it("is the CLI login when signed out with no email", () => {
 		expect(agentAccountName({ provider: "claude", signedIn: false }, t)).toBe("Claude Code CLI login");
 		expect(agentAccountName({ provider: "codex", signedIn: false }, t)).toBe("Codex CLI login");
+	});
+});
+
+describe("account query polling", () => {
+	it("refreshes account and usage queries on desktop, but never polls in Web even when opted in", async () => {
+		vi.useFakeTimers();
+		const accountMeta = document.createElement("meta");
+		accountMeta.name = "ao-web-enable-account-management";
+		accountMeta.content = "true";
+		document.head.append(accountMeta);
+		const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const wrapper = ({ children }: PropsWithChildren) => createElement(QueryClientProvider, { client: queryClient }, children);
+		getMock.mockImplementation(async (path: string) => path === "/api/v1/agents/accounts"
+			? { data: { accounts: [] } }
+			: { data: { usage: [] } });
+		try {
+			vi.stubEnv("VITE_AO_WEB", "0");
+			getMock.mockClear();
+			const desktop = renderHook(() => ({ accounts: useAgentAccounts(), usage: useAgentAccountUsage() }), { wrapper });
+			await flushQueries();
+			expect(getMock).toHaveBeenCalledTimes(2);
+			await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+			await flushQueries();
+			expect(getMock).toHaveBeenCalledTimes(4);
+			expect(getMock.mock.calls.map(([path]) => path)).toEqual([
+				"/api/v1/agents/accounts",
+				"/api/v1/agents/accounts/usage",
+				"/api/v1/agents/accounts",
+				"/api/v1/agents/accounts/usage",
+			]);
+			desktop.unmount();
+
+			for (const enabled of [false, true]) {
+				queryClient.clear();
+				accountMeta.content = String(enabled);
+				vi.stubEnv("VITE_AO_WEB", "1");
+				getMock.mockClear();
+				const web = renderHook(() => ({ accounts: useAgentAccounts(), usage: useAgentAccountUsage() }), { wrapper });
+				await flushQueries();
+				await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+				await flushQueries();
+				expect(getMock).not.toHaveBeenCalled();
+				web.unmount();
+			}
+		} finally {
+			accountMeta.remove();
+			queryClient.clear();
+			vi.unstubAllEnvs();
+			vi.useRealTimers();
+		}
 	});
 });

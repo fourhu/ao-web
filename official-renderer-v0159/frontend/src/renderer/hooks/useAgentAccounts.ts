@@ -55,7 +55,7 @@ export async function fetchAgentAccounts(refresh = false, hostId?: HostId) {
 export function useAgentAccounts(enabled = true, hostId?: HostId) {
 	const allowed = webCapabilityEnabled("account-management");
 	const web = import.meta.env.VITE_AO_WEB === "1";
-	return useQuery({ queryKey: agentAccountsQueryKeyFor(hostId), queryFn: () => fetchAgentAccounts(false, hostId), refetchInterval: false, enabled: enabled && allowed && !web });
+	return useQuery({ queryKey: agentAccountsQueryKeyFor(hostId), queryFn: () => fetchAgentAccounts(false, hostId), refetchInterval: web ? false : 60_000, enabled: enabled && allowed && !web });
 }
 
 export const agentAccountProviderNames: Record<AgentAccountProvider, string> = { claude: "Claude Code", codex: "Codex" };
@@ -149,7 +149,7 @@ export function useAgentAccountUsage(days = 30, hostId?: HostId) {
 	return useQuery({
 		queryKey: [...usageQueryKey(hostId), days],
 		queryFn: async () => unwrap(await client(hostId).GET("/api/v1/agents/accounts/usage", { params: { query: { days } } }))?.usage ?? [],
-		refetchInterval: false,
+		refetchInterval: web ? false : 60_000,
 		enabled: allowed && !web,
 	});
 }

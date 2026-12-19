@@ -14,18 +14,29 @@ The pinned renderer review in AUDIT-03-R2 observed 282 method/path combinations:
 | Disabled | 50 | Keep denied; includes Cloud, mobile, remote-host, telemetry, installer and update flows. |
 | Ambiguous | 12 | Keep denied until a retained user-visible callsite and safe semantics are established. |
 
+The maintained route matrix has the following forwardable row counts by
+capability configuration; the 50 disabled and 12 ambiguous rows remain denied
+in every mode:
+
+| Mode | Forwardable combinations |
+| --- | ---: |
+| Both opt-ins off | 179 |
+| Account management on | 204 |
+| SCM network on | 193 |
+| Both opt-ins on | 218 |
+
 At the audited base, 135 retained combinations reached the daemon and 85 were
 denied. The 85 have now been dispositioned as follows:
 
 | Previously denied retained combination | Count | Current behavior |
 | --- | ---: | --- |
-| Local chat, reviewer lifecycle/policy, artifact history, search, session import/cleanup, terminal shell and transition flows | 43 | Forwarded through exact method/path branches and validated safe path segments. |
-| Agent auth, account login/default/removal/usage, provider-key operations and session account handoff | 25 | Exact routes remain default-off; require `AO_WEB_ENABLE_ACCOUNT_MANAGEMENT=1`, supported agent, and transport checks. |
+| Local chat, reviewer lifecycle/policy, artifact history, search, session import/cleanup, terminal shell and transition flows | 45 | Forwarded through exact method/path branches and validated safe path segments. |
+| Agent auth, account login/default/removal/usage, provider-key operations and session account handoff | 24 | Exact routes remain default-off; require `AO_WEB_ENABLE_ACCOUNT_MANAGEMENT=1`, supported agent, and transport checks. |
 | User initiated PR/SCM reads and mutations | 14 | Exact routes remain default-off; require `AO_WEB_ENABLE_SCM_NETWORK=1`. No hover/viewport preloads are enabled. |
-| Unsupported Claude account API-key creation/replacement operations | 3 | Explicitly denied, including the extra `/api-key/*` path; the pinned controller only supports Claude API-key accounts, which are not an approved Web harness. |
+| Unsupported Claude account API-key creation/replacement operations | 2 | Explicitly denied; the pinned controller only supports Claude API-key accounts, which are not an approved Web harness. The extra `/api-key/*` alias is also denied. |
 | **Total** | **85** | **No prefix-based forwarding.** |
 
-The other 50 disabled and 12 ambiguous observations remain denied. The 3
+The other 50 disabled and 12 ambiguous observations remain denied. The 2
 unsupported key routes are documented exceptions inside the retained audit
 set, not counted as newly enabled routes. Route tables in `internal/web/server_test.go`
 exercise `ServeHTTP` with a fake upstream, including valid and invalid login
