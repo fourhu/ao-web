@@ -85,8 +85,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if r.URL.Path == "/login" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
-		serveLoginPage(w, r)
+	if (r.URL.Path == "/login" || r.URL.Path == "/auth/login") && serveLoginPage(w, r) {
 		return
 	}
 	if serveUI(w, r, s.cfg) {

@@ -102,6 +102,49 @@ func TestUIRouteShowsLoginWithoutAuth(t *testing.T) {
 	}
 }
 
+func TestLoginPageAllowsSameOriginFormSubmission(t *testing.T) {
+	srv, err := NewServer(Config{AOBaseURL: mustURL(t, "http://127.0.0.1:3001")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/", "/index.html", "/login", "/auth/login"} {
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			t.Run(method+" "+path, func(t *testing.T) {
+				req := httptest.NewRequest(method, "http://localhost:8090"+path, nil)
+				rr := httptest.NewRecorder()
+				srv.ServeHTTP(rr, req)
+
+				if rr.Code != http.StatusOK || rr.Header().Get("Cache-Control") != "no-store" {
+					t.Fatalf("status=%d headers=%v", rr.Code, rr.Header())
+				}
+				if got := rr.Header().Get("Referrer-Policy"); got != "same-origin" {
+					t.Fatalf("login form Referrer-Policy=%q, want same-origin", got)
+				}
+				if method == http.MethodGet && !strings.Contains(rr.Body.String(), `<form method="post" action="/auth/login">`) {
+					t.Fatal("expected login form")
+				}
+				if method == http.MethodHead && rr.Body.Len() != 0 {
+					t.Fatal("HEAD must not return a body")
+				}
+			})
+		}
+	}
+}
+
+func TestFormLoginRejectsUntrustedOrigin(t *testing.T) {
+	srv, _ := newTestServer(t, http.NotFound)
+	for _, origin := range []string{"", "null", "http://localhost:8091", "https://example.org"} {
+		req := httptest.NewRequest(http.MethodPost, "http://localhost:8090/auth/login", strings.NewReader("token=test-token"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", origin)
+		rr := httptest.NewRecorder()
+		srv.ServeHTTP(rr, req)
+		if rr.Code != http.StatusForbidden || len(rr.Result().Cookies()) != 0 {
+			t.Errorf("origin %q: expected 403 without session, got %d", origin, rr.Code)
+		}
+	}
+}
+
 func TestAuthenticatedUIReceivesRuntimeDefaultAgent(t *testing.T) {
 	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		t.Fatal("UI must be served locally")

@@ -29,6 +29,9 @@ func serveLoginPage(w http.ResponseWriter, r *http.Request) bool {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	// With no-referrer, browsers send Origin: null on the form POST.
+	// Keep the origin for same-origin login without leaking it cross-site.
+	w.Header().Set("Referrer-Policy", "same-origin")
 	if r.Method == http.MethodHead {
 		w.WriteHeader(http.StatusOK)
 		return true
