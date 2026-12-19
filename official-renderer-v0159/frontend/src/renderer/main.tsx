@@ -33,6 +33,7 @@ import { useAnalyticsOptOutStore } from "./stores/analytics-opt-out-store";
 bindRendererErrorHandlers();
 void preloadMarkdownFonts();
 const router = createAppRouter(queryClient);
+void useSoundNotificationsStore.getState().load();
 
 // Main owns consent and only acknowledges opt-out after every live AO shell
 // confirms that its in-memory renderer queues were actually purged.

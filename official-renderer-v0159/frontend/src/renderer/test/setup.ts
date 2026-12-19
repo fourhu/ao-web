@@ -196,7 +196,9 @@ if (typeof window !== "undefined") {
 			onScrollPhase: () => () => undefined,
 		},
 		terminal: {
-			saveDroppedFile: async () => "",
+			saveDroppedFile: async () => {
+				throw new Error("File uploads are not available in the browser.");
+			},
 			setFocused: () => undefined,
 			onFontSizeShortcut: () => () => undefined,
 		},

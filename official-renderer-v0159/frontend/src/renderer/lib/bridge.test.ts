@@ -22,6 +22,12 @@ async function web() {
 	return { bridge, close };
 }
 
+it("rejects terminal file drops in Web instead of returning a fake empty path", async () => {
+	const { aoBridge } = await import("./bridge");
+	await expect(aoBridge.terminal.saveDroppedFile({ name: "notes.txt", bytes: new Uint8Array([1]) }))
+		.rejects.toThrow("File uploads are not available in the browser");
+});
+
 it("uses explicit browser mode and retains 204 proof for a replacement view", async () => {
 	const { bridge, close } = await web(); remove.mockResolvedValueOnce({ response: { status: 204 } });
 	bridge.onCloseStateChanged(() => { throw new Error("view disposed"); });

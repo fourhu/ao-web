@@ -144,6 +144,7 @@ export function ArtifactActionsMenu({
 	const actionClassName = cn(className, (menuOpen || shareOpen) && "opacity-100 [@media(hover:hover)]:opacity-100");
 	// The artifact directory is on this machine only for a local session.
 	const local = !hostId && !session.cloud;
+	const desktop = Boolean(window.ao);
 	const sidebar = variant === "sidebar";
 	const { client: cloudClient, baseUrl: cloudBaseUrl } = useCloudCp(Boolean(session.cloud));
 	const owner = canChangeSessionArtifacts(session.cloud, useCloudMeUserId(Boolean(session.cloud)));
@@ -418,17 +419,21 @@ export function ArtifactActionsMenu({
 					) : null}
 					{local ? (
 						<>
-							<DropdownMenuItem onSelect={() => reveal("file-manager")}>
-								<FolderOpen aria-hidden="true" />
-								{t("artifacts.showIn", { name: fileManagerName() })}
-							</DropdownMenuItem>
+							{desktop ? (
+								<DropdownMenuItem onSelect={() => reveal("file-manager")}>
+									<FolderOpen aria-hidden="true" />
+									{t("artifacts.showIn", { name: fileManagerName() })}
+								</DropdownMenuItem>
+							) : null}
 							{!sidebar ? (
 								<>
-									<DropdownMenuItem onSelect={() => reveal("terminal")}>
-										<SquareTerminal aria-hidden="true" />
-										{t("artifacts.showIn", { name: terminalName() })}
-									</DropdownMenuItem>
-									{browserReadable ? (
+									{desktop ? (
+										<DropdownMenuItem onSelect={() => reveal("terminal")}>
+											<SquareTerminal aria-hidden="true" />
+											{t("artifacts.showIn", { name: terminalName() })}
+										</DropdownMenuItem>
+									) : null}
+									{desktop && browserReadable ? (
 										<DropdownMenuItem disabled={browserOpening} onSelect={() => void openInBrowser()}>
 											<ExternalLink aria-hidden="true" />
 											{t("artifacts.openInBrowser")}
@@ -441,11 +446,13 @@ export function ArtifactActionsMenu({
 					) : null}
 					{session.cloud && owner ? (
 						<>
-							<DropdownMenuItem onSelect={() => void revealCloud()}>
-								<FolderOpen aria-hidden="true" />
-								{t("artifacts.showIn", { name: fileManagerName() })}
-							</DropdownMenuItem>
-							{!sidebar && browserReadable ? (
+							{desktop ? (
+								<DropdownMenuItem onSelect={() => void revealCloud()}>
+									<FolderOpen aria-hidden="true" />
+									{t("artifacts.showIn", { name: fileManagerName() })}
+								</DropdownMenuItem>
+							) : null}
+							{desktop && !sidebar && browserReadable ? (
 								<DropdownMenuItem disabled={browserOpening} onSelect={() => void openInBrowser()}>
 									<ExternalLink aria-hidden="true" />
 									{t("artifacts.openInBrowser")}

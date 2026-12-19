@@ -85,7 +85,9 @@ export const aoBridge: AoBridge =
 			onScrollPhase: () => () => undefined,
 		},
 		terminal: {
-			saveDroppedFile: async () => "",
+			saveDroppedFile: async () => {
+				throw new Error("File uploads are not available in the browser. Open the desktop app to attach files to the terminal.");
+			},
 			setFocused: () => undefined,
 			onFontSizeShortcut: () => () => undefined,
 		},

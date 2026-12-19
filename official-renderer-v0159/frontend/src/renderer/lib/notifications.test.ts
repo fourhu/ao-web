@@ -10,6 +10,8 @@ const {
 	onStatusMock,
 	removeStatusMock,
 	showNotificationMock,
+	playNotificationSoundMock,
+	soundStateMock,
 	subscribeApiBaseUrlMock,
 	unsubscribeBaseUrlMock,
 } = vi.hoisted(() => ({
@@ -19,6 +21,8 @@ const {
 	onStatusMock: vi.fn(),
 	removeStatusMock: vi.fn(),
 	showNotificationMock: vi.fn(),
+	playNotificationSoundMock: vi.fn(),
+	soundStateMock: vi.fn(() => ({ loaded: true, enabled: true })),
 	subscribeApiBaseUrlMock: vi.fn(),
 	unsubscribeBaseUrlMock: vi.fn(),
 }));
@@ -35,8 +39,13 @@ vi.mock("./api-client", () => ({
 vi.mock("./bridge", () => ({
 	aoBridge: {
 		daemon: { onStatus: onStatusMock },
-		notifications: { show: showNotificationMock },
+		notifications: { show: showNotificationMock, reportSoundFailure: vi.fn() },
 	},
+}));
+
+vi.mock("./notification-sound-player", () => ({ playNotificationSound: playNotificationSoundMock }));
+vi.mock("../stores/sound-notifications-store", () => ({
+	useSoundNotificationsStore: { getState: soundStateMock },
 }));
 
 import {
@@ -124,6 +133,8 @@ beforeEach(() => {
 	onStatusMock.mockReset().mockReturnValue(removeStatusMock);
 	removeStatusMock.mockReset();
 	showNotificationMock.mockReset().mockResolvedValue(undefined);
+	playNotificationSoundMock.mockReset();
+	soundStateMock.mockReset().mockReturnValue({ loaded: true, enabled: true });
 	subscribeApiBaseUrlMock.mockReset().mockReturnValue(unsubscribeBaseUrlMock);
 	unsubscribeBaseUrlMock.mockReset();
 	(globalThis as unknown as { EventSource: unknown }).EventSource = EventSourceStub;
@@ -618,6 +629,8 @@ describe("createNotificationsTransport", () => {
 
 	it("merges live notifications and shows one toast for a new id", () => {
 		const qc = queryClient();
+		const desktopBridge = Object.getOwnPropertyDescriptor(window, "ao");
+		Object.defineProperty(window, "ao", { configurable: true, value: undefined });
 		createNotificationsTransport(qc).connect();
 		const source = EventSourceStub.instances[0];
 
@@ -627,6 +640,7 @@ describe("createNotificationsTransport", () => {
 		expect(getCachedNotifications(qc.getQueryData<NotificationsCache>(unreadNotificationsQueryKey))).toHaveLength(1);
 		expect(getCachedNotifications(qc.getQueryData<NotificationsCache>(recentNotificationsQueryKey))).toHaveLength(1);
 		expect(showNotificationMock).toHaveBeenCalledTimes(1);
+		expect(playNotificationSoundMock).toHaveBeenCalledTimes(1);
 		expect(showNotificationMock).toHaveBeenCalledWith({
 			id: "ntf_1",
 			title: "checkout-flow needs input",
@@ -634,6 +648,19 @@ describe("createNotificationsTransport", () => {
 			type: "needs_input",
 			watched: false,
 		});
+		if (desktopBridge) Object.defineProperty(window, "ao", desktopBridge);
+		else Reflect.deleteProperty(window, "ao");
+	});
+
+	it("does not sound when sound settings are disabled or have not loaded", async () => {
+		for (const settings of [{ loaded: true, enabled: false }, { loaded: false, enabled: true }]) {
+			soundStateMock.mockReturnValue(settings);
+			const qc = queryClient();
+			createNotificationsTransport(qc).connect();
+			EventSourceStub.instances.at(-1)?.dispatch("notification_created", notification());
+			qc.clear();
+		}
+		expect(playNotificationSoundMock).not.toHaveBeenCalled();
 	});
 
 	it("patches resolvedAt on live unread/all caches when AO closes the issue", () => {

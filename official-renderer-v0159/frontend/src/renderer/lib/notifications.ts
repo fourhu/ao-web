@@ -4,6 +4,8 @@ import type { components } from "../../api/schema";
 import { aoBridge } from "./bridge";
 import { apiClient, eventStreamBaseUrl, getApiBaseUrl, subscribeApiBaseUrl } from "./api-client";
 import { computeSseRetryDelayMs } from "./sse-backoff";
+import { playNotificationSound } from "./notification-sound-player";
+import { useSoundNotificationsStore } from "../stores/sound-notifications-store";
 
 export type NotificationDTO = components["schemas"]["NotificationResponse"];
 export type NotificationsPage = components["schemas"]["ListNotificationsResponse"];
@@ -547,6 +549,10 @@ export function createNotificationsTransport(
 				const inserted = mergeUnreadNotification(queryClient, event.notification);
 				mergeRecentNotification(queryClient, event.notification);
 				if (inserted) {
+					const sound = useSoundNotificationsStore.getState();
+					if (!window.ao && sound.loaded && sound.enabled && document.visibilityState === "visible") {
+						playNotificationSound(() => aoBridge.notifications.reportSoundFailure());
+					}
 					void aoBridge.notifications.show({
 						id: event.notification.id,
 						title: event.notification.title,

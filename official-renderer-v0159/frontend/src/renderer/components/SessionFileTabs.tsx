@@ -132,12 +132,13 @@ export function useFileTabMenuEntries(file: FileTabMenuTarget | undefined): Menu
 	const openArtifacts = useOpenSessionArtifacts();
 	const showGlobalToast = useUiStore((state) => state.showGlobalToast);
 	const artifact = file?.source?.kind === "artifact";
+	const desktop = Boolean(window.ao);
 	const copyRelative: MenuEntry[] = file
 		? [{ kind: "item", id: "copy-relative-path", icon: <Copy aria-hidden="true" />, label: t("tabMenu.copyRelativePath"), onSelect: () => copyToClipboard(file.path) }]
 		: [];
 	const pathEntries = useChatPathMenuEntries(file && !artifact ? file.path : undefined, {
 		scope: file ? { sessionId: file.sessionId, remote: file.remote } : undefined,
-		showUnavailable: true,
+		showUnavailable: desktop,
 		afterCopy: copyRelative,
 	});
 	if (!file) return [];
@@ -150,9 +151,11 @@ export function useFileTabMenuEntries(file: FileTabMenuTarget | undefined): Menu
 			});
 		};
 		return [
-			{ kind: "item", id: "show-in-file-manager", disabled: remote, icon: <FolderOpen aria-hidden="true" />, label: t("artifacts.showIn", { name: fileManagerName() }), onSelect: () => showIn("file-manager", fileManagerName()) },
-			{ kind: "item", id: "show-in-terminal", disabled: remote, icon: <SquareTerminal aria-hidden="true" />, label: t("artifacts.showIn", { name: terminalName() }), onSelect: () => showIn("terminal", terminalName()) },
-			{ kind: "separator", id: "artifact-sep" },
+			...(desktop ? [
+				{ kind: "item", id: "show-in-file-manager", disabled: remote, icon: <FolderOpen aria-hidden="true" />, label: t("artifacts.showIn", { name: fileManagerName() }), onSelect: () => showIn("file-manager", fileManagerName()) },
+				{ kind: "item", id: "show-in-terminal", disabled: remote, icon: <SquareTerminal aria-hidden="true" />, label: t("artifacts.showIn", { name: terminalName() }), onSelect: () => showIn("terminal", terminalName()) },
+				{ kind: "separator", id: "artifact-sep" },
+			] : []),
 			...copyRelative,
 		];
 	}
