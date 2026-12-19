@@ -150,14 +150,12 @@ export function useFileTabMenuEntries(file: FileTabMenuTarget | undefined): Menu
 				showGlobalToast(t("artifacts.showIn", { name }), error instanceof Error ? error.message : undefined, "error");
 			});
 		};
-		return [
-			...(desktop ? [
+		const artifactActions: MenuEntry[] = desktop ? [
 				{ kind: "item", id: "show-in-file-manager", disabled: remote, icon: <FolderOpen aria-hidden="true" />, label: t("artifacts.showIn", { name: fileManagerName() }), onSelect: () => showIn("file-manager", fileManagerName()) },
 				{ kind: "item", id: "show-in-terminal", disabled: remote, icon: <SquareTerminal aria-hidden="true" />, label: t("artifacts.showIn", { name: terminalName() }), onSelect: () => showIn("terminal", terminalName()) },
 				{ kind: "separator", id: "artifact-sep" },
-			] : []),
-			...copyRelative,
-		];
+			] : [];
+		return [...artifactActions, ...copyRelative];
 	}
 	if (!/\.html?$/i.test(path)) return pathEntries;
 	// Same rule as the file viewer's button: the Browser serves the live file.
