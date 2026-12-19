@@ -58,6 +58,7 @@ import { HarnessLoginPanel } from "./HarnessLoginPanel";
 import { HarnessSavedKeys } from "./HarnessSavedKeys";
 import { closeAuthTerminal, type AuthTerminalWorkflow } from "./HarnessAuthTerminalPanel";
 import { diagnosticsText, healthText, machineText } from "./harness-diagnostics";
+import { webCapabilityEnabled } from "../../../lib/web-capabilities";
 import { HarnessHealthTab } from "./HarnessHealthTab";
 import { FOCUS_HIGHLIGHT_MS, HARNESS_TAB_CLASS, HARNESS_TABS_CLASS, HarnessStatusDot, useWideLayout, type HarnessDetailTab } from "./harness-ui";
 import { HarnessModelsPanel, MULTI_PROVIDER_HARNESSES } from "./HarnessModelsPanel";
@@ -222,8 +223,8 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 	// Saved provider keys, fetched only while a panel that offers one is open,
 	// or while a harness that is not installed is open: its saved keys can
 	// only be removed from its page.
-	const providerKeys = useProviderKeys(hostId, Boolean(uiLoginAgent && agentAuthPlans.get(uiLoginAgent)?.methods?.some((method) => method.id.startsWith("env_") || method.id === "gemini_api_key"))
-		|| Boolean(selectedAgentId && agents.data && !agents.error && !installed.has(selectedAgentId)));
+	const providerKeys = useProviderKeys(hostId, webCapabilityEnabled("account-management") && (Boolean(uiLoginAgent && agentAuthPlans.get(uiLoginAgent)?.methods?.some((method) => method.id.startsWith("env_") || method.id === "gemini_api_key"))
+		|| Boolean(selectedAgentId && agents.data && !agents.error && !installed.has(selectedAgentId))));
 	const invalidateProviderKeys = useInvalidateProviderKeys(hostId);
 	const refreshModelsOnOpen = (agentId: AgentId) => {
 		if (!installed.has(agentId) || (needsAuthentication(agentId) && !MULTI_PROVIDER_HARNESSES.has(agentId))) return;
@@ -318,6 +319,9 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 	}, [authPlansKey, hostId, installerKey, queryClient, readinessKey, t]);
 
 	useEffect(() => {
+		// Web harness pages render cached readiness; a page visit must not start
+		// a provider probe/refresh. Explicit row actions still call the check path.
+		if (import.meta.env.VITE_AO_WEB === "1") return;
 		let active = true;
 		let retryTimer: ReturnType<typeof setTimeout> | undefined;
 		const invalidateHarnessQueries = () => Promise.all([
@@ -679,6 +683,7 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 		agentId: AgentId,
 		{ fresh = false }: { fresh?: boolean } = {},
 	): Promise<AgentAuthProbeResult | undefined> => {
+		if (import.meta.env.VITE_AO_WEB === "1" && !webCapabilityEnabled("account-management")) return undefined;
 		const existing = authChecksInFlight.current.get(agentId);
 		if (existing && !fresh) return existing;
 		setCheckingAuth((current) => current.includes(agentId) ? current : [...current, agentId]);
@@ -1062,6 +1067,7 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 									details={selectedDetails}
 									checking={checkingAuth.includes(selectedDetails.agentId) || agents.isFetching || Boolean(selectedDetails.advisoryQuery?.isFetching)}
 									authCheckFailed={Boolean(authCheckErrors[selectedDetails.agentId])}
+					checkEnabled={import.meta.env.VITE_AO_WEB !== "1" || webCapabilityEnabled("account-management")}
 									updateError={currentNoticeError(selectedDetails.agentId)}
 									copied={copiedAgent === selectedDetails.agentId}
 									onCheckAgain={() => refreshInstalledAgent(selectedDetails.agentId)}

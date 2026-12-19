@@ -47,6 +47,15 @@ describe("linkedAttachments", () => {
 });
 
 describe("PRCommentComposer", () => {
+	it("requests attachment access only after the user clicks Attach", async () => {
+		const onRequestAttachmentAccess = vi.fn();
+		renderComposer({ attachments: { blockedReason: "Click Attach again to check repository access." }, onRequestAttachmentAccess });
+		await userEvent.click(screen.getByRole("button", { name: "Attach" }));
+		expect(onRequestAttachmentAccess).toHaveBeenCalledTimes(1);
+		expect(screen.getByTestId("pr-comment-file")).not.toHaveFocus();
+		expect(screen.getByRole("status")).toHaveTextContent("Click Attach again to check repository access.");
+	});
+
 	it("formats the selection from the keyboard, posts on ⌘↵, and cancels on Escape", async () => {
 		const onCancel = vi.fn();
 		const { box, onSubmit } = renderComposer({ onCancel });

@@ -1,6 +1,7 @@
 import { useTelemetrySurface } from "../lib/ui-usage-telemetry";
 import type { UiSurface } from "../lib/ui-surfaces";
 import { apiErrorException } from "../lib/api-error-exception";
+import { webCapabilityEnabled } from "../lib/web-capabilities";
 import { BrowserIcon, SubagentIcon } from "./icons";
 import { GitHubIcon } from "./GitHubIcon";
 import { artifactFileIcon } from "./artifact-file-icon";
@@ -1154,7 +1155,8 @@ function PRViewSummaryCard({
 	const { client: cloudClient, baseUrl: cloudBaseUrl } = useCloudCp();
 	usePRNoChecksClock([pr]);
 	const noChecks = prHasNoChecks(pr);
-	const detailsFailed = usePRDetailsLoad(pr, sessionId, hostId, !cloudOrgId);
+	const detailsLoad = usePRDetailsLoad(pr, sessionId, hostId, !cloudOrgId);
+	const detailsFailed = detailsLoad.failed;
 	const presentation = prCardPresentation(pr, { noChecks });
 	const canMerge = prCanMerge(pr, { noChecks }) && Boolean(pr.url && pr.headSha);
 	const mergePr = useMutation({
@@ -1310,6 +1312,7 @@ function PRViewSummaryCard({
 				<InfoRow action={providerLink} icon={state.icon} iconClassName={state.className} label={titleLabel} title={pr.title} />
 			)}
 			{cardView}
+			{import.meta.env.VITE_AO_WEB === "1" && !pr.detailsObservedAt && webCapabilityEnabled("scm-network") ? <Button disabled={detailsLoad.loading} onClick={() => void detailsLoad.load()} size="sm" type="button" variant="outline">{detailsLoad.loading ? "Loading PR details…" : "Load PR details"}</Button> : null}
 			{describes ? (
 				<PRDescriptionDrawer
 					anchor={sectionRef}

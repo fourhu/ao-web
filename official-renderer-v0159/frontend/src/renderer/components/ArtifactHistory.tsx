@@ -13,6 +13,7 @@ import { MarkdownFileView } from "./markdown/MarkdownFileView";
 import { Button } from "./ui/button";
 import { DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "./ui/dropdown-menu";
 import { PanelMessage } from "./WorkspaceDiffView";
+import { webCapabilityEnabled } from "../lib/web-capabilities";
 
 // Version rows shown before "Show more".
 const VERSIONS_SHOWN = 8;
@@ -110,10 +111,11 @@ export function ArtifactHistoryMenu({
 }) {
 	const { t } = useTranslation();
 	const [showAll, setShowAll] = useState(false);
+	const [historyOpened, setHistoryOpened] = useState(false);
 	const versions = useArtifactVersions({ cloud, enabled: true, hostId, path, sessionId });
 	const syncVersions = useSyncArtifactVersions({ cloud, hostId, path, sessionId });
 	// Whose avatar marks a version saved in the app: the GitHub account the daemon is signed in as.
-	const { data: github } = useQuery({ queryKey: ["github-status"], queryFn: getGitHubStatus, staleTime: 5 * 60_000 });
+	const { data: github } = useQuery({ queryKey: ["github-status"], queryFn: getGitHubStatus, staleTime: 5 * 60_000, enabled: import.meta.env.VITE_AO_WEB !== "1" || (historyOpened && webCapabilityEnabled("scm-network")) });
 	const login = github?.login;
 	const list = versions.data ?? [];
 	const shown = showAll ? list : list.slice(0, VERSIONS_SHOWN);
@@ -126,7 +128,10 @@ export function ArtifactHistoryMenu({
 	};
 	return (
 		<DropdownMenuSub onOpenChange={(open) => {
-			if (open) syncVersions.mutate();
+			if (open) {
+				setHistoryOpened(true);
+				syncVersions.mutate();
+			}
 		}}>
 			<DropdownMenuSubTrigger>
 				<History aria-hidden="true" />

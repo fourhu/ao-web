@@ -51,4 +51,26 @@ describe("usePRDetailsLoad", () => {
 		expect(invalidated("sess-3")).toBe(false);
 		expect(invalidated("sess-4", "remote-host")).toBe(false);
 	});
+
+	it("waits for an explicit user action in Web and requires the advertised capability", async () => {
+		vi.stubEnv("VITE_AO_WEB", "1");
+		const meta = document.createElement("meta");
+		meta.name = "ao-web-enable-scm-network";
+		meta.content = "true";
+		try {
+			const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+			const wrapper = ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+			postMock.mockClear();
+			const hook = renderHook(() => usePRDetailsLoad(pr(), "sess-web"), { wrapper });
+			expect(postMock).not.toHaveBeenCalled();
+			await hook.result.current.load();
+			expect(postMock).not.toHaveBeenCalled();
+			document.head.append(meta);
+			await hook.result.current.load();
+			expect(postMock).toHaveBeenCalledTimes(1);
+		} finally {
+			meta.remove();
+			vi.unstubAllEnvs();
+		}
+	});
 });

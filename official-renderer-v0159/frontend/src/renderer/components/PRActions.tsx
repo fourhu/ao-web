@@ -318,6 +318,7 @@ export function PRActionButton({ canMerge, git, hostId, pr, sessionId }: {
 						</Button>
 					</DropdownMenuTrigger>
 					<DropdownMenuContent align="end" className="w-64 max-w-[calc(100vw-2rem)]">
+						{import.meta.env.VITE_AO_WEB === "1" && webCapabilityEnabled("scm-network") && pr.provider === "github" && !stack ? <DropdownMenuItem disabled={stackQuery.isFetching} onSelect={() => void stackQuery.refetch()}>{stackQuery.isFetching ? "Loading PR stack…" : "Load PR stack details"}</DropdownMenuItem> : null}
 						{gitMenu.length > 0 ? (
 							<>
 								<DropdownMenuLabel className="text-micro font-medium text-muted-foreground">{t("pr.actions.branch")}</DropdownMenuLabel>

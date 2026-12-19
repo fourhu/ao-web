@@ -29,6 +29,7 @@ import { fileMediaKind, type FileMediaKind } from "../lib/file-media";
 import { rememberedFileDisplayMode, useUiStore, type FileDisplayMode } from "../stores/ui-store";
 import { isAbsoluteFileReference } from "../lib/workspace-file-path";
 import { statusLabel, statusTone } from "../lib/workspace-file-status";
+import { webCapabilityEnabled } from "../lib/web-capabilities";
 import {
 	canSplitCompare,
 	cancelFileAnnotations,
@@ -210,7 +211,7 @@ export function FileContentPane({
 	const queryResult = useQuery({
 		...sessionSourceFileQueryOptions(sessionId, source, path ?? "", t(source.kind === "artifact" ? "files.error.loadArtifact" : "files.error.loadWorkspaceFile"), scope, commitSha, previousPath, hostId),
 		refetchOnWindowFocus: true,
-		enabled: Boolean(path) && !outsideWorkspace && !selectionOrMenuActive,
+		enabled: Boolean(path) && !outsideWorkspace && !selectionOrMenuActive && (source.kind !== "pull_request" || webCapabilityEnabled("scm-network")),
 	});
 	const query = { ...queryResult, data: useSelectionSnapshot(selectionPane, queryResult.data, selectionIdentity) };
 	const canReadLiveText = Boolean(path) && !fileMediaKind(path ?? "") && !outsideWorkspace && mode === "file" && !editing && !initialEditing && !selectionOrMenuActive && source.kind === "workspace" && !commitSha && (scope === "combined" || scope === "uncommitted" || scope === "unstaged" || scope === "untracked");

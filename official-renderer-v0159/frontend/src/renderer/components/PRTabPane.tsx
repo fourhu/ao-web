@@ -12,6 +12,7 @@ import { prBrowserUrl, prCanMerge, prChecksUrl, prHasNoChecks, prMergeQueueEntry
 import { stackBlocker, stackLayersToLand } from "../lib/pr-stack";
 import type { PRTabSection } from "../lib/pr-tabs";
 import { cn } from "../lib/utils";
+import { webCapabilityEnabled } from "../lib/web-capabilities";
 import type { WorkspaceSession } from "../types/workspace";
 import { GitHubIcon } from "./GitHubIcon";
 import { blockReasonLabel, PRActionButton, PRStateMenu, stackBlockReasonLabel } from "./PRActions";
@@ -25,6 +26,7 @@ import { ProductExternalLink } from "./ProductExternalLink";
 import { TabCloseButton, TerminalTabFrame } from "./TerminalTabFrame";
 import { Skeleton } from "./ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
+import { Button } from "./ui/button";
 
 /** The session's PR with this URL, as the inspector's card shows it. */
 export function useSessionPR(session: WorkspaceSession | undefined, url: string, hostId?: string): SessionPRSummary | undefined {
@@ -135,7 +137,8 @@ const SideLoading = () => <Skeleton aria-hidden="true" className="my-1 h-4 w-32 
  */
 function PRTabSide({ detailsFailed, hostId, pr, session }: { detailsFailed: boolean; hostId?: string; pr: SessionPRSummary; session: WorkspaceSession }) {
 	const { t } = useTranslation();
-	const stack = usePRStack(pr, hostId, !session.cloud).data;
+	const stackQuery = usePRStack(pr, hostId, !session.cloud);
+	const stack = stackQuery.data;
 	const stackSection = usePRStackSection(pr, session, stack);
 	const loaded = Boolean(pr.detailsObservedAt);
 	const reviewers = prReviewers(pr);
@@ -167,6 +170,7 @@ function PRTabSide({ detailsFailed, hostId, pr, session }: { detailsFailed: bool
 	) : null;
 	return (
 		<aside aria-label={t("pr.tab.status")} className="mb-3 flex min-w-0 flex-col rounded-xl border border-border/60 @3xl:absolute @3xl:top-6 @3xl:right-6 @3xl:mb-0 @3xl:w-[220px] @3xl:rounded-none @3xl:border-0" data-testid="pr-tab-side">
+			{import.meta.env.VITE_AO_WEB === "1" && !stack?.stack ? <div className="px-3 py-2 text-xs text-muted-foreground">{webCapabilityEnabled("scm-network") ? <Button disabled={stackQuery.isFetching} onClick={() => void stackQuery.refetch()} size="sm" type="button" variant="outline">{stackQuery.isFetching ? "Loading PR stack…" : "Load PR stack"}</Button> : "PR stack details are disabled for this Web deployment."}</div> : null}
 			{stack?.stack ? stackGroup : null}
 			<SideGroup label={t("pr.tab.reviewers")}>
 				{reviewers.length > 0 ? (
@@ -258,7 +262,8 @@ export function PRTabPane({ active = true, hostId, onViewInDiff, request, sessio
 	const { t } = useTranslation();
 	useTelemetrySurface("pr_tab", active);
 	const pr = useSessionPR(session, url, hostId);
-	const detailsFailed = usePRDetailsLoad(pr, session.id, hostId, !session.cloud);
+	const detailsLoad = usePRDetailsLoad(pr, session.id, hostId, !session.cloud);
+	const detailsFailed = detailsLoad.failed;
 	usePRNoChecksClock([pr]);
 	const [section, setSection] = useState<PRTabSection>(request?.section ?? "summary");
 	const scrollerRef = useRef<HTMLDivElement>(null);
@@ -328,6 +333,7 @@ export function PRTabPane({ active = true, hostId, onViewInDiff, request, sessio
 						</div>
 						<div className="flex min-w-0 flex-col items-start gap-2.5 @xl:flex-row @xl:gap-4">
 							<h2 className="m-0 min-w-0 flex-1 text-heading font-medium leading-tight text-foreground [overflow-wrap:anywhere]">{pr.title}</h2>
+							{import.meta.env.VITE_AO_WEB === "1" && !pr.detailsObservedAt && webCapabilityEnabled("scm-network") ? <Button disabled={detailsLoad.loading} onClick={() => void detailsLoad.load()} size="sm" type="button" variant="outline">{detailsLoad.loading ? "Loading PR details…" : "Load PR details"}</Button> : null}
 							{(pr.state === "open" || pr.state === "draft") && !session.cloud ? (
 								<div className="max-w-full shrink-0">
 									<PRActionButton canMerge={prCanMerge(pr, { noChecks: prHasNoChecks(pr) }) && Boolean(pr.url && pr.headSha)} hostId={hostId} pr={pr} sessionId={session.id} />
@@ -365,7 +371,7 @@ export function PRTabPane({ active = true, hostId, onViewInDiff, request, sessio
 							<PRDescriptionBody cloud={false} detailsFailed={detailsFailed} pr={pr} />
 						</TabsContent>
 						<TabsContent className="min-w-0 data-[state=inactive]:hidden" forceMount value="comments">
-							<PRComments detailsFailed={detailsFailed} hostId={hostId} onViewInDiff={onViewInDiff} pr={pr} session={session} />
+							<PRComments active={section === "comments"} detailsFailed={detailsFailed} hostId={hostId} onViewInDiff={onViewInDiff} pr={pr} session={session} />
 						</TabsContent>
 					</div>
 				</Tabs>

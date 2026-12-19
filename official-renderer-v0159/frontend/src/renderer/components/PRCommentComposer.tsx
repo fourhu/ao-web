@@ -84,12 +84,14 @@ const linkLabel = (name: string) => name.replace(/[[\]()]/g, "_");
  * posts: it goes with the comment then, so a cancelled draft uploads nothing.
  * ⌘B, ⌘I, ⌘K and ⌘E format the selection; ⌘↵ posts and Escape cancels.
  */
-export function PRCommentComposer({ attachments, autoFocus, avatar, busy, error, initial = "", onCancel, onEdit, onSubmit, placeholder, roomy, submitLabel }: {
+export function PRCommentComposer({ attachments, autoFocus, avatar, busy, error, initial = "", onCancel, onEdit, onRequestAttachmentAccess, onSubmit, placeholder, roomy, submitLabel }: {
 	/**
 	 * Files can be attached. Without it there is no Attach; with blockedReason,
 	 * Attach is off and that says why (no write access to the repository).
 	 */
 	attachments?: { blockedReason?: string };
+	/** Starts the permission read after the Web user asks to attach a file. */
+	onRequestAttachmentAccess?: () => void;
 	/** Takes focus as it opens, with the caret after any text it starts with. */
 	autoFocus?: boolean;
 	/** Who is writing, beside the text. */
@@ -285,7 +287,15 @@ export function PRCommentComposer({ attachments, autoFocus, avatar, busy, error,
 							{submitLabel}
 						</Button>
 						{attachments ? (
-							<button className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2 font-medium text-muted-foreground transition-colors hover:bg-interactive-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50" aria-disabled={attachments.blockedReason ? true : undefined} disabled={posting} onClick={() => (attachments.blockedReason ? setUploadError(attachments.blockedReason) : fileRef.current?.click())} onMouseDown={(event) => event.preventDefault()} title={attachments.blockedReason ?? t("pr.comments.simpleHint")} type="button">
+							<button className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2 font-medium text-muted-foreground transition-colors hover:bg-interactive-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50" aria-disabled={attachments.blockedReason ? true : undefined} disabled={posting} onClick={() => {
+								if (attachments.blockedReason) {
+									onRequestAttachmentAccess?.();
+									setUploadError(attachments.blockedReason);
+									return;
+								}
+								setUploadError(null);
+								fileRef.current?.click();
+							}} onMouseDown={(event) => event.preventDefault()} title={attachments.blockedReason ?? t("pr.comments.simpleHint")} type="button">
 								<Paperclip aria-hidden="true" className="size-icon-xs" />
 								{t("pr.comments.attach.short")}
 							</button>

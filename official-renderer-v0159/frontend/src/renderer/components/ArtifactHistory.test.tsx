@@ -77,6 +77,24 @@ describe("ArtifactHistoryMenu", () => {
 		expect(syncMock).toHaveBeenCalledTimes(1);
 	});
 
+	it("does not read GitHub status until the Web user opens history with SCM enabled", async () => {
+		vi.stubEnv("VITE_AO_WEB", "1");
+		const meta = document.createElement("meta");
+		meta.name = "ao-web-enable-scm-network";
+		meta.content = "true";
+		document.head.append(meta);
+		try {
+			statusMock.mockClear();
+			renderMenu([v(1, "user", 0)]);
+			expect(statusMock).not.toHaveBeenCalled();
+			await openHistory();
+			await vi.waitFor(() => expect(statusMock).toHaveBeenCalledTimes(1));
+		} finally {
+			meta.remove();
+			vi.unstubAllEnvs();
+		}
+	});
+
 	it("shows eight versions, then the rest after Show more", async () => {
 		const many = Array.from({ length: 11 }, (_, i) => v(11 - i, i % 2 ? "user" : "agent", 1000 - i * 100, "claude-code"));
 		renderMenu(many);

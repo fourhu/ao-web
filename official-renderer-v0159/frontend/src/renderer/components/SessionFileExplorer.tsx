@@ -182,6 +182,9 @@ function SessionFileExplorerContent({
 		if (prefetchTimer.current) clearTimeout(prefetchTimer.current);
 	}, [uiKey]);
 	const prefetchPath = useCallback((node: TreeNode) => {
+		// A PR file read can reach a remote SCM provider. In Web it is only sent
+		// after the user selects the file, never because a row was hovered/focused.
+		if (import.meta.env.VITE_AO_WEB === "1" && source.kind === "pull_request") return;
 		if (prefetchTimer.current) clearTimeout(prefetchTimer.current);
 		prefetchTimer.current = setTimeout(() => {
 			prefetchTimer.current = undefined;

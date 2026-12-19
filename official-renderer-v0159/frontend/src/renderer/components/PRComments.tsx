@@ -327,7 +327,9 @@ function useAttachmentConsent(location: string) {
 	return { confirm, dialog };
 }
 
-export function PRComments({ detailsFailed, hostId, onViewInDiff, pr, session }: {
+export function PRComments({ active = false, detailsFailed, hostId, onViewInDiff, pr, session }: {
+	/** Whether the user opened the comments tab; the PR pane keeps both tabs mounted. */
+	active?: boolean;
 	/** The one read of a PR's missing details failed (see usePRDetailsLoad). */
 	detailsFailed?: boolean;
 	hostId?: string;
@@ -339,6 +341,7 @@ export function PRComments({ detailsFailed, hostId, onViewInDiff, pr, session }:
 	const { t } = useTranslation();
 	const queryClient = useQueryClient();
 	const [replying, setReplying] = useState<string | null>(null);
+	const [attachmentAccessRequested, setAttachmentAccessRequested] = useState(false);
 	// Threads resolved from here, shown as resolved at once rather than after the next summary.
 	const [resolvedHere, setResolvedHere] = useState<ReadonlySet<string>>(() => new Set());
 	// Once the summary says so itself, the provider owns the state again (a thread
@@ -368,7 +371,7 @@ export function PRComments({ detailsFailed, hostId, onViewInDiff, pr, session }:
 	const canWrite = scmEnabled && !session.cloud && !usePreviewData && pr.provider === "github" && Boolean(pr.url);
 	// Who AO posts as. Reply is for other people's comments, as on GitHub; until
 	// the login is known, every comment offers it.
-	const login = useQuery({ queryKey: ["github-status"], queryFn: getGitHubStatus, staleTime: 5 * 60_000, enabled: canWrite }).data?.login;
+	const login = useQuery({ queryKey: ["github-status"], queryFn: getGitHubStatus, staleTime: 5 * 60_000, enabled: canWrite && (import.meta.env.VITE_AO_WEB !== "1" || active) }).data?.login;
 	const viewer = login?.toLowerCase();
 	const mine = (author: string) => viewer !== undefined && author.replace(/^@/, "").toLowerCase() === viewer;
 	const refresh = () => Promise.all([
@@ -408,11 +411,13 @@ export function PRComments({ detailsFailed, hostId, onViewInDiff, pr, session }:
 			if (error || !data) throw apiErrorException(error, t("pr.comments.postFailed"));
 			return data;
 		},
-		enabled: canWrite,
+		enabled: canWrite && (import.meta.env.VITE_AO_WEB !== "1" || attachmentAccessRequested),
 		staleTime: 10 * 60_000,
 	});
 	const repository = access.data?.location || pr.repo || "";
-	const attachBlocked = access.data && !access.data.allowed
+	const attachBlocked = import.meta.env.VITE_AO_WEB === "1" && canWrite && !access.data
+		? "Click Attach again to check repository access."
+		: access.data && !access.data.allowed
 		? access.data.reason === "no_write_access"
 			? t("pr.comments.attach.noWriteAccess", { repo: repository })
 			: t("pr.comments.attach.unsupported")
@@ -541,6 +546,7 @@ export function PRComments({ detailsFailed, hostId, onViewInDiff, pr, session }:
 			roomy
 			submitLabel={t("pr.comments.reply")}
 			attachments={attachments}
+			onRequestAttachmentAccess={() => { if (!access.data) setAttachmentAccessRequested(true); }}
 		/>
 	) : undefined;
 	// Reply is offered on someone else's words, and hides while its box is open.
@@ -677,6 +683,7 @@ export function PRComments({ detailsFailed, hostId, onViewInDiff, pr, session }:
 			roomy
 			submitLabel={t("pr.comments.comment")}
 			attachments={attachments}
+			onRequestAttachmentAccess={() => { if (!access.data) setAttachmentAccessRequested(true); }}
 		/>
 	);
 	return (

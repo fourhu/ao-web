@@ -303,7 +303,7 @@ func isAgentPolicyPath(method, p string) bool {
 			if len(tail) == 1 && tail[0] == "provider-switch" {
 				return true
 			}
-			if len(tail) == 2 && tail[0] == "reviews" && tail[1] == "switch" {
+			if len(tail) == 2 && tail[0] == "reviews" && (tail[1] == "switch" || tail[1] == "trigger") {
 				return true
 			}
 		}

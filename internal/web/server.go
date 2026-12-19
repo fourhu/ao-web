@@ -144,11 +144,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	sensitiveResponse := isSensitiveAccountResponsePath(r.Method, r.URL.Path)
+	if sensitiveResponse {
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	if !s.allowedPathAndMethod(r.Method, r.URL.Path) {
 		http.Error(w, "route not allowed", http.StatusNotFound)
 		return
 	}
-
 	if _, ok := s.authenticate(r); !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -171,6 +174,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if !validLocalSettingsPatch(r.URL.Path, body) {
 			http.Error(w, "settings field not allowed", http.StatusForbidden)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+	}
+	if isCodexAccountLoginPath(r.Method, r.URL.Path) {
+		body, err := io.ReadAll(io.LimitReader(r.Body, (64<<10)+1))
+		_ = r.Body.Close()
+		if err != nil || len(body) > 64<<10 || !validCodexAccountLoginBody(body) {
+			http.Error(w, "account login request not allowed", http.StatusBadRequest)
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
@@ -242,7 +254,76 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.proxyFilteredAgentsList(w, rp)
 		return
 	}
+	if sensitiveResponse {
+		s.proxy.ServeHTTP(noStoreResponseWriter{ResponseWriter: w}, rp)
+		return
+	}
 	s.proxy.ServeHTTP(w, rp)
+}
+
+type noStoreResponseWriter struct{ http.ResponseWriter }
+
+func (w noStoreResponseWriter) WriteHeader(status int) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w noStoreResponseWriter) Write(body []byte) (int, error) {
+	w.Header().Set("Cache-Control", "no-store")
+	return w.ResponseWriter.Write(body)
+}
+
+func isSensitiveAccountResponsePath(method, p string) bool {
+	return isAccountManagementRoute(method, p) ||
+		(strings.HasPrefix(p, "/api/v1/agents/") && (strings.Contains(p, "/auth") || strings.Contains(p, "/provider-keys"))) ||
+		p == "/api/v1/agents/accounts/api-keys" || (strings.HasPrefix(p, "/api/v1/agents/accounts/") && strings.Contains(p, "/api-key"))
+}
+
+func isCodexAccountLoginPath(method, p string) bool {
+	return method == http.MethodPost && p == "/api/v1/agents/accounts/login"
+}
+
+func validCodexAccountLoginBody(body []byte) bool {
+	if !json.Valid(body) {
+		return false
+	}
+	if _, ambiguous := InspectCreateOrRoleBody(body); ambiguous {
+		return false
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(body, &fields) != nil || fields == nil {
+		return false
+	}
+	for key := range fields {
+		switch key {
+		case "provider", "method", "secret", "name":
+		default:
+			return false
+		}
+		raw := bytes.TrimSpace(fields[key])
+		if len(raw) == 0 || raw[0] != '"' {
+			return false
+		}
+		var value string
+		if json.Unmarshal(raw, &value) != nil {
+			return false
+		}
+	}
+	var req struct {
+		Provider string `json:"provider"`
+		Method   string `json:"method"`
+	}
+	if json.Unmarshal(body, &req) != nil || req.Provider != "codex" {
+		return false
+	}
+	if req.Method != "" {
+		switch req.Method {
+		case "browser", "console", "sso", "setup_token", "device_code", "api_key", "access_token", "cloud_project":
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Server) proxyFilteredAgentsList(w http.ResponseWriter, r *http.Request) {
@@ -377,6 +458,9 @@ func (s *Server) allowedPathAndMethod(method, p string) bool {
 }
 
 func isAccountManagementRoute(method, p string) bool {
+	if p == "/api/v1/agents/accounts" {
+		return method == http.MethodGet
+	}
 	parts := strings.Split(strings.Trim(p, "/"), "/")
 	if len(parts) >= 4 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "agents" && IsAllowedWebAgent(parts[3]) {
 		tail := parts[4:]
@@ -411,7 +495,7 @@ func isAccountManagementRoute(method, p string) bool {
 	if p == "/api/v1/agents/accounts/usage" {
 		return method == http.MethodGet
 	}
-	if p == "/api/v1/agents/accounts/login" || p == "/api/v1/agents/accounts/api-keys" {
+	if p == "/api/v1/agents/accounts/login" {
 		return method == http.MethodPost
 	}
 	if len(parts) == 7 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "agents" && parts[3] == "accounts" && parts[4] == "login" && parts[5] != "" && (parts[6] == "verify" || parts[6] == "cancel") {
@@ -421,9 +505,6 @@ func isAccountManagementRoute(method, p string) bool {
 		tail := parts[5:]
 		if len(tail) == 1 && tail[0] == "login" {
 			return method == http.MethodPost
-		}
-		if len(tail) == 2 && tail[0] == "api-key" {
-			return method == http.MethodPut
 		}
 		if len(tail) == 1 && tail[0] == "default" {
 			return method == http.MethodPost
@@ -538,11 +619,11 @@ func isRetainedLocalExactRoute(method, p string) bool {
 		if len(tail) == 1 && tail[0] == "artifact-versions" {
 			return method == http.MethodGet
 		}
-		if len(tail) == 2 && tail[0] == "artifact-versions" && tail[1] != "" {
-			return method == http.MethodGet
-		}
 		if len(tail) == 2 && tail[0] == "artifact-versions" && (tail[1] == "sync" || tail[1] == "restore") {
 			return method == http.MethodPost
+		}
+		if len(tail) == 2 && tail[0] == "artifact-versions" && tail[1] != "" {
+			return method == http.MethodGet
 		}
 		if len(tail) == 1 && tail[0] == "artifact-events" {
 			return method == http.MethodGet

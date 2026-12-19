@@ -226,6 +226,7 @@ func TestSensitiveRouteGatesDefaultOffAndOptInExact(t *testing.T) {
 		accounts, scm, want bool
 	}{
 		{http.MethodGet, "/api/v1/agents/codex/auth/providers", true, false, true},
+		{http.MethodGet, "/api/v1/agents/accounts", true, false, true},
 		{http.MethodPost, "/api/v1/agents/codex/auth/operations", true, false, true},
 		{http.MethodGet, "/api/v1/agents/cursor/auth/providers", true, false, false},
 		{http.MethodGet, "/api/v1/agents/codex/auth/providers/extra", true, false, false},
@@ -254,6 +255,96 @@ func TestSensitiveRouteGatesDefaultOffAndOptInExact(t *testing.T) {
 				t.Errorf("%s %s enabled=%v got=%v want=%v", tc.method, tc.path, enabled, got, want)
 			}
 		}
+	}
+}
+
+func TestCodexAccountLoginProviderAndFieldPolicy(t *testing.T) {
+	var calls int
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) { calls++; w.WriteHeader(http.StatusAccepted) })
+	cookie := login(t, srv)
+	cfg := srv.cfg
+	cfg.EnableAccountManagement = true
+	enabled, err := NewServer(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		body string
+		want int
+	}{
+		{`{"provider":"codex"}`, http.StatusAccepted},
+		{`{"provider":"codex","method":"browser"}`, http.StatusAccepted},
+		{`{"provider":"codex","Provider":"claude"}`, http.StatusBadRequest},
+		{`{"provider":"claude"}`, http.StatusBadRequest},
+		{`{"provider":"agy"}`, http.StatusBadRequest},
+		{`{"provider":"Codex"}`, http.StatusBadRequest},
+		{`{"provider":"codex","extra":true}`, http.StatusBadRequest},
+		{`{"provider":"codex","secret":{"value":"x"}}`, http.StatusBadRequest},
+		{`{"provider":"codex","name":null}`, http.StatusBadRequest},
+	} {
+		rr := doAuthedJSON(t, enabled, cookie, http.MethodPost, "/api/v1/agents/accounts/login", tc.body)
+		if rr.Code != tc.want {
+			t.Errorf("body=%s status=%d want=%d", tc.body, rr.Code, tc.want)
+		}
+	}
+	if calls != 2 {
+		t.Fatalf("allowed requests=%d want=2", calls)
+	}
+}
+
+func TestSensitiveAccountResponsesAlwaysNoStore(t *testing.T) {
+	for _, upstreamHeader := range []string{"", "public, max-age=600"} {
+		for _, path := range []string{"/api/v1/agents/accounts", "/api/v1/agents/accounts/usage", "/api/v1/agents/codex/auth/providers", "/api/v1/agents/provider-keys"} {
+			for _, status := range []int{http.StatusOK, http.StatusUnauthorized} {
+				srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+					if upstreamHeader != "" {
+						w.Header().Set("Cache-Control", upstreamHeader)
+					}
+					w.WriteHeader(status)
+					_, _ = w.Write([]byte(`{"fixture":true}`))
+				})
+				cookie := login(t, srv)
+				cfg := srv.cfg
+				cfg.EnableAccountManagement = true
+				enabled, err := NewServer(cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rr := doAuthedJSON(t, enabled, cookie, http.MethodGet, path, "")
+				if rr.Code != status || rr.Header().Get("Cache-Control") != "no-store" {
+					t.Errorf("upstream cache=%q status=%d response cache=%q", upstreamHeader, status, rr.Header().Get("Cache-Control"))
+				}
+			}
+		}
+	}
+}
+
+func TestReviewTriggerUsesAllowedAgentPolicy(t *testing.T) {
+	var forwarded []string
+	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		forwarded = append(forwarded, string(b))
+		w.WriteHeader(http.StatusAccepted)
+	})
+	cookie := login(t, srv)
+	for _, agent := range []string{"pi", "codex", "opencode"} {
+		rr := doAuthedJSON(t, srv, cookie, http.MethodPost, "/api/v1/sessions/s1/reviews/trigger", `{"harness":"`+agent+`"}`)
+		if rr.Code != http.StatusAccepted {
+			t.Fatalf("allowed reviewer %s status=%d", agent, rr.Code)
+		}
+	}
+	for _, body := range []string{`{"harness":"cursor"}`, `{"harness":"codex","Harness":"cursor"}`} {
+		rr := doAuthedJSON(t, srv, cookie, http.MethodPost, "/api/v1/sessions/s1/reviews/trigger", body)
+		want := http.StatusForbidden
+		if strings.Contains(body, `"Harness"`) {
+			want = http.StatusBadRequest
+		}
+		if rr.Code != want {
+			t.Errorf("body=%s status=%d want=%d", body, rr.Code, want)
+		}
+	}
+	if len(forwarded) != 3 {
+		t.Fatalf("forwarded bodies=%v", forwarded)
 	}
 }
 
@@ -449,7 +540,6 @@ func TestRendererReadRoutesAreExplicitlyWhitelisted(t *testing.T) {
 		"/api/v1/agents/installers",
 		"/api/v1/agents/auth-plans",
 		"/api/v1/agents/install-jobs",
-		"/api/v1/agents/accounts",
 		"/api/v1/agents/accounts/sessions/abc",
 		"/api/v1/agents/pi/update-advisory",
 		"/api/v1/agents/chat/unavailable",
@@ -490,8 +580,8 @@ func TestRendererReadRoutesAreExplicitlyWhitelisted(t *testing.T) {
 	if rr.Code != http.StatusNotFound {
 		t.Fatalf("unsupported computer-use route: expected 404, got %d", rr.Code)
 	}
-	if len(calls) != 30 {
-		t.Fatalf("expected 30 upstream calls, got %d (%v)", len(calls), calls)
+	if len(calls) != 29 {
+		t.Fatalf("expected 29 upstream calls, got %d (%v)", len(calls), calls)
 	}
 }
 
@@ -890,6 +980,10 @@ func TestLocalRouteAllowlistExactMethods(t *testing.T) {
 		{http.MethodGet, "/api/v1/conversations/c1/find", true},
 		{http.MethodPost, "/api/v1/conversations/c1/find", false},
 		{http.MethodPost, "/api/v1/sessions/s1/stop-turn", true},
+		{http.MethodPost, "/api/v1/sessions/s1/artifact-versions/sync", true},
+		{http.MethodPost, "/api/v1/sessions/s1/artifact-versions/restore", true},
+		{http.MethodGet, "/api/v1/sessions/s1/artifact-versions/sync", false},
+		{http.MethodPost, "/api/v1/sessions/s1/artifact-versions/12", false},
 		{http.MethodGet, "/api/v1/session-import", true},
 		{http.MethodPost, "/api/v1/session-import", true},
 		{http.MethodPost, "/api/v1/sessions/cleanup", true},
@@ -897,6 +991,10 @@ func TestLocalRouteAllowlistExactMethods(t *testing.T) {
 		{http.MethodDelete, "/api/v1/task-preparations/token", true},
 		{http.MethodPost, "/api/v1/agents/provider-keys/name/check", false},
 		{http.MethodPost, "/api/v1/prs/1/merge", false},
+		{http.MethodPost, "/api/v1/agents/accounts/api-keys", false},
+		{http.MethodGet, "/api/v1/agents/accounts", false},
+		{http.MethodPut, "/api/v1/agents/accounts/ac1/api-key", false},
+		{http.MethodPut, "/api/v1/agents/accounts/ac1/api-key/extra", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {

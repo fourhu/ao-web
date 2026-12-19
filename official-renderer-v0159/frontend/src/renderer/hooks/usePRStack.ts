@@ -14,11 +14,12 @@ export const prStackQueryKey = (url: string, hostId?: string) => ["pr-stack", ho
  * rather than an error: the PR itself is still fine, and merging re-checks.
  */
 export function usePRStack(pr: SessionPRSummary, hostId?: string, enabled = true) {
+	const web = import.meta.env.VITE_AO_WEB === "1";
 	return useQuery({
 		queryKey: prStackQueryKey(pr.url, hostId),
-		enabled: enabled && webCapabilityEnabled("scm-network") && !usePreviewData && Boolean(pr.url) && pr.provider === "github",
+		enabled: enabled && !web && webCapabilityEnabled("scm-network") && !usePreviewData && Boolean(pr.url) && pr.provider === "github",
 		staleTime: 60_000,
-		refetchInterval: webCapabilityEnabled("scm-network") ? 60_000 : false,
+		refetchInterval: !web && webCapabilityEnabled("scm-network") ? 60_000 : false,
 		// Merge waits on this read, and the next interval tries again anyway.
 		retry: false,
 		queryFn: async (): Promise<PRStackInfo> => {

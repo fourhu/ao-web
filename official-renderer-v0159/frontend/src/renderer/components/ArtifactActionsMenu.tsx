@@ -253,7 +253,7 @@ export function ArtifactActionsMenu({
 		}
 	};
 	const issueActionLabel = t(viewingHistoricalVersion ? "issueArtifact.addLatest" : "issueArtifact.add");
-	const canAddToIssue = !iconOnly && owner && !session.cloud?.shared && Boolean(issueArtifactType(artifact.path));
+	const canAddToIssue = import.meta.env.VITE_AO_WEB !== "1" && !iconOnly && owner && !session.cloud?.shared && Boolean(issueArtifactType(artifact.path));
 	const readIssueContent = async () => {
 		const url = session.cloud ? cloudFileUrl : artifactContentUrl(session.id, artifact.path, artifact.rawUrl, undefined, hostId);
 		if (!url) throw new Error(t("files.error.loadArtifact"));

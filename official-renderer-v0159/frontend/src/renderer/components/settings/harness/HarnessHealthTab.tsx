@@ -8,13 +8,14 @@ import { detectedCredential } from "./harness-diagnostics";
 import { HarnessDetailGroup, HarnessDetailRow, HarnessStateText, HarnessTimestamp, hasValidTimestamp, type HarnessTone } from "./harness-ui";
 
 /** Read-only facts AO observed about one harness. */
-export function HarnessHealthTab({ details, checking, authCheckFailed, updateError, copied, onCheckAgain, onCopyReport }: {
+export function HarnessHealthTab({ details, checking, authCheckFailed, updateError, copied, checkEnabled = true, onCheckAgain, onCopyReport }: {
 	details: HarnessDetails;
 	checking: boolean;
 	authCheckFailed: boolean;
 	/** The update failure a notice shortcut opened this tab for; also in the copied report. */
 	updateError?: string;
 	copied: boolean;
+	checkEnabled?: boolean;
 	onCheckAgain: () => void;
 	onCopyReport: () => void;
 }) {
@@ -67,7 +68,7 @@ export function HarnessHealthTab({ details, checking, authCheckFailed, updateErr
 			</HarnessDetailRow> : null}
 		</HarnessDetailGroup> : null}
 		<div className="flex flex-wrap gap-2">
-			<Button type="button" size="sm" variant="secondary" disabled={checking || details.busy} onClick={onCheckAgain}>
+			<Button type="button" size="sm" variant="secondary" disabled={!checkEnabled || checking || details.busy} onClick={onCheckAgain}>
 				{checking ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <RefreshCw aria-hidden="true" />}
 				{t(checking ? "settings.harness.health.checking" : "settings.harness.health.checkAgain")}
 			</Button>
@@ -75,6 +76,7 @@ export function HarnessHealthTab({ details, checking, authCheckFailed, updateErr
 				{copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}{t(copied ? "settings.harness.copied" : "settings.harness.copyDiagnostics")}
 			</Button>
 		</div>
+		{!checkEnabled ? <p className="text-xs text-settings-muted" role="status">Health probes are disabled in this Web deployment unless account management is enabled.</p> : null}
 		{authCheckFailed ? <p role="alert" className="text-xs text-error">{t("settings.harness.health.checkFailed")}</p> : null}
 	</div>;
 }

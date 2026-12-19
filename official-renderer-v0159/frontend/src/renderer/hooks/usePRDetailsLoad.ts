@@ -13,11 +13,12 @@ export const prDetailsLoadQueryKey = (url: string, hostId?: string) => ["pr-deta
  * closed before then would otherwise show them loading for good. Returns true
  * when that read failed, so the view can say so instead of waiting.
  */
-export function usePRDetailsLoad(pr: SessionPRSummary | undefined, sessionId: string, hostId?: string, enabled = true): boolean {
+export function usePRDetailsLoad(pr: SessionPRSummary | undefined, sessionId: string, hostId?: string, enabled = true) {
 	const queryClient = useQueryClient();
+	const web = import.meta.env.VITE_AO_WEB === "1";
 	const query = useQuery({
 		queryKey: prDetailsLoadQueryKey(pr?.url ?? "", hostId),
-		enabled: enabled && webCapabilityEnabled("scm-network") && !usePreviewData && Boolean(pr?.url) && !pr?.detailsObservedAt,
+		enabled: enabled && !web && webCapabilityEnabled("scm-network") && !usePreviewData && Boolean(pr?.url) && !pr?.detailsObservedAt,
 		// One read per PR: the observer keeps an open PR's details current after it.
 		staleTime: Infinity,
 		retry: false,
@@ -36,7 +37,11 @@ export function usePRDetailsLoad(pr: SessionPRSummary | undefined, sessionId: st
 			return true;
 		},
 	});
-	return query.isError && !pr?.detailsObservedAt;
+	return {
+		failed: query.isError && !pr?.detailsObservedAt,
+		loading: query.isFetching,
+		load: async () => { if (webCapabilityEnabled("scm-network")) await query.refetch(); },
+	};
 }
 
 function showsPR(summary: unknown, url: string): boolean {
