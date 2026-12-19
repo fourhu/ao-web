@@ -7,6 +7,7 @@ import { apiClient, getApiBaseUrl, subscribeApiBaseUrl } from "../lib/api-client
 import { freshMachineSimActive } from "../lib/fresh-machine-sim";
 import { usesPreviewWorkspaceData } from "../lib/preview-mode";
 import { shellTerminalsQueryKey, shellTerminalsQueryOptions, type ShellTerminal } from "./useShellTerminals";
+import { webCapabilityEnabled } from "../lib/web-capabilities";
 
 export type SystemRequirement = components["schemas"]["SystemRequirement"];
 
@@ -42,7 +43,7 @@ export const githubAuthRequirementQueryOptions = {
 	queryKey: ["github-auth-requirement"] as const,
 	queryFn: fetchGitHubAuthRequirement,
 	refetchOnWindowFocus: false,
-	enabled: () => !usesPreviewWorkspaceData || freshMachineSimActive(),
+	enabled: () => webCapabilityEnabled("scm-network") && (!usesPreviewWorkspaceData || freshMachineSimActive()),
 };
 
 /** Advisory authentication probe. Kept separate from the startup gate because
@@ -61,6 +62,7 @@ export function useStartGitHubAuthTerminal() {
 	const queryClient = useQueryClient();
 	return useMutation({
 		mutationFn: async (): Promise<ShellTerminal> => {
+			if (!webCapabilityEnabled("scm-network")) throw new Error("GitHub sign-in is disabled for this Web deployment.");
 			// Renderer state is lost on reload, while daemon-owned login PTYs survive.
 			// Reconcile before every start and fail without spawning if the list fails.
 			const terminals = await queryClient.fetchQuery({ ...shellTerminalsQueryOptions, staleTime: 0 });

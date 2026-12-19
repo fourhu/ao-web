@@ -12,6 +12,7 @@ import { prMergeQueueDetail, prMergeQueueEntry, prSummaryBlockReason, type PRBlo
 import { stackBlocker, stackLayersToLand, type StackBlockReason } from "../lib/pr-stack";
 import { usesPreviewWorkspaceData as usePreviewData } from "../lib/preview-mode";
 import { cn } from "../lib/utils";
+import { webCapabilityEnabled } from "../lib/web-capabilities";
 import type { SessionGitActionKind } from "../stores/session-git-action-store";
 import type { BranchGitStep } from "./SessionBranchSummary";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -156,6 +157,7 @@ export function PRActionButton({ canMerge, git, hostId, pr, sessionId }: {
 	sessionId: string;
 }) {
 	const { t } = useTranslation();
+	const scmEnabled = webCapabilityEnabled("scm-network");
 	const queryClient = useQueryClient();
 	const repoKey = pr.repo || pr.url;
 	const [method, setMethod] = useState<PRMergeMethod>(() => chosenMethod.get(repoKey) ?? "squash");
@@ -227,6 +229,7 @@ export function PRActionButton({ canMerge, git, hostId, pr, sessionId }: {
 		},
 	});
 	if (pr.state === "merged" || !pr.url) return null;
+	if (!scmEnabled) return <p role="status" className="m-0 text-xs text-passive">PR state changes and merge actions are disabled for this Web deployment.</p>;
 	const busy = merge.isPending || mergeStack.isPending || change.isPending || dequeue.isPending;
 	const open = pr.state === "open" || pr.state === "draft";
 	const lowerBlock = landing ? stackBlocker(landing, pr.number) : undefined;

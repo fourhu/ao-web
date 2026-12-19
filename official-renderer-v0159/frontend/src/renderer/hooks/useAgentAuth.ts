@@ -1,4 +1,5 @@
 import { apiErrorException } from "../lib/api-error-exception";
+import { webCapabilityEnabled } from "../lib/web-capabilities";
 import { markApiError } from "../lib/reported-errors";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AgentCheckError } from "../lib/agent-check-error";
@@ -107,7 +108,7 @@ async function fetchAgentAuthPlans(hostId?: string): Promise<AgentAuthPlan[]> {
 }
 
 export function useAgentAuthPlans(hostId?: string, enabled = true) {
-	return useQuery({ queryKey: agentAuthPlansQueryKeyForHost(hostId), queryFn: () => fetchAgentAuthPlans(hostId), staleTime: 60_000, enabled });
+	return useQuery({ queryKey: agentAuthPlansQueryKeyForHost(hostId), queryFn: () => fetchAgentAuthPlans(hostId), staleTime: 60_000, enabled: enabled && webCapabilityEnabled("account-management") });
 }
 
 export function useStartAgentAuth(hostId?: string, action: "login" | "logout" = "login") {

@@ -10,6 +10,7 @@ import { baseUrlForHost } from "../../lib/host-clients";
 import { useShellMaybe } from "../../lib/shell-context";
 import { formatRelativeTime } from "../../lib/usage-format";
 import { cn } from "../../lib/utils";
+import { webCapabilityEnabled } from "../../lib/web-capabilities";
 import { useSettings, useUpdateAccountHandoff } from "../../hooks/useSettings";
 import { createTerminalMux, muxUrlFromApiBase } from "../../lib/terminal-mux";
 import { useResolvedTheme, useUiStore } from "../../stores/ui-store";
@@ -65,7 +66,8 @@ export type CliLoginControls = {
  * again offers those that suit it in the same panel, instead of a terminal. */
 export function AgentAccountsPanel({ provider, cliLogin: cliLoginControls, hostId, loginMethods }: { provider: AgentAccountProvider; cliLogin?: CliLoginControls; hostId?: string; loginMethods?: LoginMethod[] }) {
 	const { t } = useTranslation();
-	const accounts = useAgentAccounts(true, hostId);
+	const accountManagementEnabled = webCapabilityEnabled("account-management");
+	const accounts = useAgentAccounts(accountManagementEnabled, hostId);
 	const usage = useAgentAccountUsage(30, hostId);
 	const actions = useAgentAccountActions(hostId);
 	const loginKey = `${hostId ?? ""}|${provider}`;
@@ -92,6 +94,7 @@ export function AgentAccountsPanel({ provider, cliLogin: cliLoginControls, hostI
 	const harness = providerHarness[provider];
 	const tokensByAccount = new Map((usage.data ?? []).map((row) => [row.accountId, row.inputTokens + row.outputTokens]));
 	const providerAccounts = (accounts.data ?? []).filter((account) => account.provider === provider);
+	if (!accountManagementEnabled) return <p role="status" className="m-0 text-sm text-passive">Account sign-in, credential management, and provider checks are unavailable in this Web deployment. Use the desktop app to manage agent accounts.</p>;
 	// Only subscriptions take part in moving at a usage limit.
 	const hasMultipleAccounts = withoutSameLogins(providerAccounts).filter((account) => !perToken(account) && (!account.device || account.signedIn)).length > 1;
 	// The harness's methods that suit adding an account, or account's kind.

@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { clientForSessionHost } from "../lib/host-clients";
 import { usesPreviewWorkspaceData as usePreviewData } from "../lib/preview-mode";
 import { sessionScmSummaryQueryKey, type SessionPRSummary } from "./useSessionScmSummary";
+import { webCapabilityEnabled } from "../lib/web-capabilities";
 
 export const prDetailsLoadQueryKey = (url: string, hostId?: string) => ["pr-details-load", hostId ?? "local", url] as const;
 
@@ -16,7 +17,7 @@ export function usePRDetailsLoad(pr: SessionPRSummary | undefined, sessionId: st
 	const queryClient = useQueryClient();
 	const query = useQuery({
 		queryKey: prDetailsLoadQueryKey(pr?.url ?? "", hostId),
-		enabled: enabled && !usePreviewData && Boolean(pr?.url) && !pr?.detailsObservedAt,
+		enabled: enabled && webCapabilityEnabled("scm-network") && !usePreviewData && Boolean(pr?.url) && !pr?.detailsObservedAt,
 		// One read per PR: the observer keeps an open PR's details current after it.
 		staleTime: Infinity,
 		retry: false,

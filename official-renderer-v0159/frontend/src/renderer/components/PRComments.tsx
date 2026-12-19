@@ -14,6 +14,7 @@ import { clientForSessionHost } from "../lib/host-clients";
 import { prCheckedOut, prThreadDiffUrl } from "../lib/pr-display";
 import { usesPreviewWorkspaceData as usePreviewData } from "../lib/preview-mode";
 import { cn } from "../lib/utils";
+import { webCapabilityEnabled } from "../lib/web-capabilities";
 import { sanitizeWorkerMessagePart } from "../lib/worker-message";
 import type { WorkspaceSession } from "../types/workspace";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -363,7 +364,8 @@ export function PRComments({ detailsFailed, hostId, onViewInDiff, pr, session }:
 	const [actionError, setActionError] = useState<{ key: string; message: string } | null>(null);
 	const sendToWorker = useSendToSessionWorker(session, hostId);
 	const addToChat = useAddTextToChat(session.id, hostId);
-	const canWrite = !session.cloud && !usePreviewData && pr.provider === "github" && Boolean(pr.url);
+	const scmEnabled = webCapabilityEnabled("scm-network");
+	const canWrite = scmEnabled && !session.cloud && !usePreviewData && pr.provider === "github" && Boolean(pr.url);
 	// Who AO posts as. Reply is for other people's comments, as on GitHub; until
 	// the login is known, every comment offers it.
 	const login = useQuery({ queryKey: ["github-status"], queryFn: getGitHubStatus, staleTime: 5 * 60_000, enabled: canWrite }).data?.login;
@@ -679,6 +681,7 @@ export function PRComments({ detailsFailed, hostId, onViewInDiff, pr, session }:
 	);
 	return (
 		<div className="flex min-w-0 flex-col gap-3 text-sm" data-testid="pr-comments">
+			{!scmEnabled ? <p role="status" className="m-0 text-xs text-passive">PR comments and provider actions are disabled for this Web deployment.</p> : null}
 			{consent.dialog}
 			{items.length === 0 ? (
 				<p className="m-0 px-0.5 text-xs text-passive">{pr.detailsObservedAt ? t("pr.comments.none") : detailsFailed ? t("pr.description.unavailable") : t("pr.description.pending")}</p>

@@ -4,6 +4,7 @@ import { clientForSessionHost } from "../lib/host-clients";
 import { usesPreviewWorkspaceData as usePreviewData } from "../lib/preview-mode";
 import type { PRStackInfo } from "../lib/pr-stack";
 import type { SessionPRSummary } from "./useSessionScmSummary";
+import { webCapabilityEnabled } from "../lib/web-capabilities";
 
 export const prStackQueryKey = (url: string, hostId?: string) => ["pr-stack", hostId ?? "local", url] as const;
 
@@ -15,9 +16,9 @@ export const prStackQueryKey = (url: string, hostId?: string) => ["pr-stack", ho
 export function usePRStack(pr: SessionPRSummary, hostId?: string, enabled = true) {
 	return useQuery({
 		queryKey: prStackQueryKey(pr.url, hostId),
-		enabled: enabled && !usePreviewData && Boolean(pr.url) && pr.provider === "github",
+		enabled: enabled && webCapabilityEnabled("scm-network") && !usePreviewData && Boolean(pr.url) && pr.provider === "github",
 		staleTime: 60_000,
-		refetchInterval: 60_000,
+		refetchInterval: webCapabilityEnabled("scm-network") ? 60_000 : false,
 		// Merge waits on this read, and the next interval tries again anyway.
 		retry: false,
 		queryFn: async (): Promise<PRStackInfo> => {
