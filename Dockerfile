@@ -27,7 +27,7 @@ FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS gobuild
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
 WORKDIR /src
-COPY go.mod ./
+COPY go.mod go.sum ./
 COPY cmd cmd
 COPY internal internal
 COPY --from=frontend /src/internal/web/ui internal/web/ui

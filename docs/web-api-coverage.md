@@ -90,3 +90,22 @@ These opt-ins do not enable Cloud account, mobile, remote-host, telemetry,
 automatic SCM preview, or other disabled/ambiguous routes. Tests use fake
 providers only; no real credentials, provider requests, or SCM operations are
 part of the validation suite.
+
+## HTML pages in headless Web chat
+
+The pinned AO daemon advertises `html_preview`, but that tool calls the desktop
+render check. Without the desktop app it returns `RENDER_CHECK_UNAVAILABLE`.
+Skip that check and call `html_render` (or `ao render`) to publish the page in
+the chat thread. The Web viewer displays a static copy: text, tables, layout,
+safe inline CSS, and embedded PNG/JPEG/GIF/WebP images remain visible. It removes
+agent JavaScript, forms, frames, automatic navigation, and external resources.
+The page opens at the requested frame height and can scroll; desktop height
+measurement and dynamic charts are unavailable. The source view (`?source=1`)
+remains the original page; the page download contains the safe static copy.
+
+The Web response is limited to the authenticated exact render GET route and
+uses a same-origin frame policy with an opaque sandbox. The BFF does not route
+`/renders/check` to the browser. Fully suppressing the unsupported MCP tool
+requires a supported AO daemon capability and corresponding session prompt;
+the pinned daemon has neither. The Web notice is guidance, not a fake preview
+result or a guarantee that every agent will avoid the tool.

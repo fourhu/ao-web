@@ -48,6 +48,7 @@ function post(data: unknown, source: MessageEventSource | null) {
 describe("render activity", () => {
 	beforeEach(() => setApiBaseUrl("http://127.0.0.1:3001"));
 	afterEach(() => {
+		vi.unstubAllEnvs();
 		setApiBaseUrl(null);
 		document.documentElement.removeAttribute("data-theme");
 		document.documentElement.removeAttribute("data-style-theme");
@@ -58,6 +59,14 @@ describe("render activity", () => {
 		expect(frame().getAttribute("sandbox")).toBe("allow-scripts allow-forms");
 		expect(frame().getAttribute("src")).toMatch(/^http:\/\/127\.0\.0\.1:3001\/api\/v1\/sessions\/proj-1\/renders\/r1#ao-theme=/);
 		expect(frame().style.height).toBe("300px");
+	});
+
+	it("does not grant scripts or forms to a Web render", () => {
+		vi.stubEnv("VITE_AO_WEB", "1");
+		render(<ActivityRow activity={renderActivity()} />);
+		expect(frame().getAttribute("sandbox")).toBe("");
+		expect(frame().style.height).toBe("300px");
+		expect(screen.getByText(/Desktop preview checks are unavailable/)).toBeInTheDocument();
 	});
 
 	it("follows the daemon to a new port, so a frame never points at a dead one", () => {

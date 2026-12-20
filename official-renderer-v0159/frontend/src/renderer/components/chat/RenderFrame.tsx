@@ -185,7 +185,7 @@ function RenderDocument({
 			ref={frameRef}
 			src={src}
 			title={page.title}
-			sandbox={page.frameUrl ? "allow-scripts allow-forms allow-same-origin" : "allow-scripts allow-forms"}
+			sandbox={import.meta.env.VITE_AO_WEB === "1" && !page.frameUrl ? "" : page.frameUrl ? "allow-scripts allow-forms allow-same-origin" : "allow-scripts allow-forms"}
 			loading="lazy"
 			onLoad={postTheme}
 			className={cn("block w-full border-0", className)}
@@ -525,7 +525,10 @@ export function RenderFrame(props: ({ render: RenderRef } | { artifact: Artifact
 					)}
 				</motion.div>
 			) : (
-				<RenderDocument page={page} displayMode="inline" wrapContent={wrapContent} onOpenImage={openImage} />
+				<>
+					{import.meta.env.VITE_AO_WEB === "1" ? <p className="px-2 py-1 text-xs text-muted-foreground">{t("chat.render.webStaticNotice")}</p> : null}
+					<RenderDocument page={page} displayMode="inline" wrapContent={wrapContent} onOpenImage={openImage} />
+				</>
 			)}
 			{folded || unavailable ? null : (
 				<div

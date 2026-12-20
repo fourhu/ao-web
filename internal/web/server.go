@@ -254,6 +254,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.proxyFilteredAgentsList(w, rp)
 		return
 	}
+	if isStaticRenderPath(r.Method, r.URL.Path) && r.URL.Query().Get("source") != "1" {
+		s.proxyStaticRender(w, rp)
+		return
+	}
 	if sensitiveResponse {
 		s.proxy.ServeHTTP(noStoreResponseWriter{ResponseWriter: w}, rp)
 		return
@@ -610,7 +614,7 @@ func isRetainedLocalExactRoute(method, p string) bool {
 		if len(tail) == 1 && tail[0] == "stop-turn" {
 			return method == http.MethodPost
 		}
-		if len(tail) == 2 && tail[0] == "renders" && tail[1] != "" {
+		if len(tail) == 2 && tail[0] == "renders" && tail[1] != "" && tail[1] != "check" {
 			return method == http.MethodGet
 		}
 		if len(tail) == 3 && tail[0] == "renders" && tail[1] != "" && tail[2] == "artifact" {

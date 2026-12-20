@@ -3567,6 +3567,7 @@
 	"chat.image.copyFailed": "Couldn’t copy image",
 	"chat.image.saveFailed": "Couldn’t save image",
 	"chat.render.expand": "Expand page",
+	"chat.render.webStaticNotice": "Web shows static HTML. Desktop preview checks are unavailable; use html_render without a check.",
 	"chat.render.wrapContent": "Wrap content",
 	"chat.render.viewSource": "View source",
 	"chat.render.save": "Save page",
