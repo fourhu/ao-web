@@ -114,12 +114,14 @@ function RenderDocument({
 	page,
 	displayMode,
 	wrapContent,
+	staticWebRender,
 	onOpenImage,
 	className,
 }: {
 	page: FramePage;
 	displayMode: RenderDisplayMode;
 	wrapContent: boolean;
+	staticWebRender: boolean;
 	onOpenImage: (image: RenderImage) => void;
 	className?: string;
 }) {
@@ -185,7 +187,7 @@ function RenderDocument({
 			ref={frameRef}
 			src={src}
 			title={page.title}
-			sandbox={import.meta.env.VITE_AO_WEB === "1" && !page.frameUrl ? "" : page.frameUrl ? "allow-scripts allow-forms allow-same-origin" : "allow-scripts allow-forms"}
+			sandbox={staticWebRender ? "" : page.frameUrl ? "allow-scripts allow-forms allow-same-origin" : "allow-scripts allow-forms"}
 			loading="lazy"
 			onLoad={postTheme}
 			className={cn("block w-full border-0", className)}
@@ -390,6 +392,7 @@ export function RenderFrame(props: ({ render: RenderRef } | { artifact: Artifact
 					scrollable: true,
 					frameUrl: links?.inlineUrl,
 				};
+	const staticWebRender = import.meta.env.VITE_AO_WEB === "1" && render !== undefined;
 	const [expanded, setExpanded] = useState(false);
 	const [wrapContent, setWrapContent] = useState(false);
 	const [showSource, setShowSource] = useState(false);
@@ -521,13 +524,13 @@ export function RenderFrame(props: ({ render: RenderRef } | { artifact: Artifact
 							{!links && chatArtifacts ? <FollowArtifactList sessionId={chatArtifacts.sessionId} /> : null}
 						</>
 					) : (
-						<RenderDocument page={page} displayMode="inline" wrapContent={wrapContent} onOpenImage={openImage} />
+						<RenderDocument page={page} displayMode="inline" wrapContent={wrapContent} staticWebRender={staticWebRender} onOpenImage={openImage} />
 					)}
 				</motion.div>
 			) : (
 				<>
-					{import.meta.env.VITE_AO_WEB === "1" ? <p className="px-2 py-1 text-xs text-muted-foreground">{t("chat.render.webStaticNotice")}</p> : null}
-					<RenderDocument page={page} displayMode="inline" wrapContent={wrapContent} onOpenImage={openImage} />
+					{staticWebRender ? <p className="px-2 py-1 text-xs text-muted-foreground">{t("chat.render.webStaticNotice")}</p> : null}
+					<RenderDocument page={page} displayMode="inline" wrapContent={wrapContent} staticWebRender={staticWebRender} onOpenImage={openImage} />
 				</>
 			)}
 			{folded || unavailable ? null : (
@@ -537,7 +540,7 @@ export function RenderFrame(props: ({ render: RenderRef } | { artifact: Artifact
 						"artifact" in props ? "top-9" : "top-1",
 					)}
 				>
-					{wrapAction}
+					{staticWebRender ? null : wrapAction}
 					{browserPanelAction}
 					<RenderAction
 						label={t("chat.render.expand")}
@@ -565,7 +568,7 @@ export function RenderFrame(props: ({ render: RenderRef } | { artifact: Artifact
 					{/* pe-9 keeps the actions clear of the dialog's own close button. */}
 					<div className="flex h-8 shrink-0 items-center gap-1 ps-2 pe-9">
 						<DialogTitle className="min-w-0 flex-1 truncate text-subtitle">{page.title}</DialogTitle>
-						{wrapAction}
+						{staticWebRender ? null : wrapAction}
 						<RenderAction
 							label={t("chat.render.viewSource")}
 							aria-pressed={showSource}
@@ -602,7 +605,7 @@ export function RenderFrame(props: ({ render: RenderRef } | { artifact: Artifact
 					{!expanded ? null : showSource ? (
 						<RenderSource url={renderUrl(page)} />
 					) : (
-						<RenderDocument page={page} displayMode="fullscreen" wrapContent={wrapContent} onOpenImage={openImage} className="max-h-[calc(100svh-8rem)]" />
+						<RenderDocument page={page} displayMode="fullscreen" wrapContent={wrapContent} staticWebRender={staticWebRender} onOpenImage={openImage} className="max-h-[calc(100svh-8rem)]" />
 					)}
 				</DialogContent>
 			</Dialog>

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,9 +23,18 @@ func TestStaticRenderProxy(t *testing.T) {
 			_, _ = w.Write([]byte(`{"error":"unavailable"}`))
 			return
 		}
+		if r.URL.Query().Get("error") == "1" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":"missing"}`))
+			return
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "sandbox allow-scripts allow-forms")
 		w.Header().Set("ETag", `"upstream"`)
+		w.Header().Set("Refresh", "0;url=/secret")
+		w.Header().Set("Link", "</secret>; rel=prefetch")
+		w.Header().Set("Location", "/secret")
 		_, _ = w.Write([]byte(original))
 	})
 	cookie := login(t, srv)
@@ -65,6 +75,11 @@ func TestStaticRenderProxy(t *testing.T) {
 	if got.Header().Get("X-DNS-Prefetch-Control") != "off" || got.Header().Get("ETag") == `"upstream"` {
 		t.Errorf("render cache/privacy headers: %v", got.Header())
 	}
+	for _, name := range []string{"Refresh", "Link", "Location"} {
+		if got.Header().Get(name) != "" {
+			t.Errorf("unsafe upstream %s header survived", name)
+		}
+	}
 	etag := got.Header().Get("ETag")
 	if next := request(path, true, etag); next.Code != http.StatusNotModified || next.Body.Len() != 0 || next.Header().Get("Content-Security-Policy") != staticRenderCSP {
 		t.Fatalf("revalidation: status=%d body=%q", next.Code, next.Body.String())
@@ -90,6 +105,9 @@ func TestStaticRenderProxy(t *testing.T) {
 	if json := request(path+"?json=1", true, ""); json.Body.String() != `{"error":"unavailable"}` || json.Header().Get("X-Frame-Options") != "DENY" {
 		t.Fatalf("non-HTML response lost default security headers: status=%d headers=%v", json.Code, json.Header())
 	}
+	if missing := request(path+"?error=1", true, ""); missing.Code != http.StatusNotFound || missing.Body.String() != `{"error":"missing"}` || missing.Header().Get("X-Frame-Options") != "DENY" {
+		t.Fatalf("upstream error changed: status=%d headers=%v", missing.Code, missing.Header())
+	}
 	localhost := httptest.NewRequest(http.MethodGet, path, nil)
 	localhost.Host = "localhost:8080"
 	localhost.AddCookie(cookie)
@@ -97,6 +115,59 @@ func TestStaticRenderProxy(t *testing.T) {
 	srv.ServeHTTP(localResult, localhost)
 	if localResult.Code != http.StatusOK || !strings.Contains(localResult.Body.String(), "Visible cell") {
 		t.Fatalf("localhost render status=%d", localResult.Code)
+	}
+}
+
+type countingRenderBody struct {
+	reader io.Reader
+	read   int
+}
+
+func (b *countingRenderBody) Read(p []byte) (int, error) {
+	n, err := b.reader.Read(p)
+	b.read += n
+	return n, err
+}
+
+func (b *countingRenderBody) Close() error { return nil }
+
+type renderTransportFunc func(*http.Request) (*http.Response, error)
+
+func (fn renderTransportFunc) RoundTrip(r *http.Request) (*http.Response, error) { return fn(r) }
+
+func TestStaticRenderBoundsUpstreamRead(t *testing.T) {
+	srv, _ := newTestServer(t, func(http.ResponseWriter, *http.Request) {})
+	cookie := login(t, srv)
+	body := &countingRenderBody{reader: &repeatByteReader{remaining: maxStaticRenderBytes + 4096, value: 'a'}}
+	srv.proxy.Transport = renderTransportFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: body, Header: http.Header{"Content-Type": []string{"text/html"}}, Request: r}, nil
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/sessions/s1/renders/r1", nil)
+	req.Host = "127.0.0.1:8080"
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+	if rr.Code != http.StatusBadGateway || body.read != maxStaticRenderBytes+1 {
+		t.Fatalf("oversize status=%d read=%d want %d", rr.Code, body.read, maxStaticRenderBytes+1)
+	}
+	if rr.Header().Get("X-Frame-Options") != "DENY" {
+		t.Fatal("oversized response must keep the default frame denial")
+	}
+}
+
+func TestStaticRenderRejectsUnrecognizedCompression(t *testing.T) {
+	srv, _ := newTestServer(t, func(http.ResponseWriter, *http.Request) {})
+	cookie := login(t, srv)
+	srv.proxy.Transport = renderTransportFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("encoded")), Header: http.Header{"Content-Type": []string{"text/html"}, "Content-Encoding": []string{"gzip"}}, Request: r}, nil
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/sessions/s1/renders/r1", nil)
+	req.Host = "127.0.0.1:8080"
+	req.AddCookie(cookie)
+	rr := httptest.NewRecorder()
+	srv.ServeHTTP(rr, req)
+	if rr.Code != http.StatusBadGateway || rr.Header().Get("X-Frame-Options") != "DENY" {
+		t.Fatalf("encoded upstream status=%d headers=%v", rr.Code, rr.Header())
 	}
 }
 
@@ -133,6 +204,8 @@ func TestStaticRenderInChromium(t *testing.T) {
 	srv, _ := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/sessions/s1/renders/r1" {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Refresh", "0;url=/secret")
+			w.Header().Set("Link", "</secret>; rel=prefetch")
 			_, _ = w.Write([]byte(page))
 			return
 		}

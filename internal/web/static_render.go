@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"io"
 	"mime"
 	"net/http"
 	"net/http/httptest"
@@ -36,15 +37,32 @@ func (s *Server) proxyStaticRender(w http.ResponseWriter, r *http.Request) {
 	r.Header.Del("If-Modified-Since")
 	r.Header.Del("Accept-Encoding")
 	rec := httptest.NewRecorder()
-	s.proxy.ServeHTTP(rec, r)
+	proxy := *s.proxy
+	modify := proxy.ModifyResponse
+	proxy.ModifyResponse = func(response *http.Response) error {
+		if modify != nil {
+			if err := modify(response); err != nil {
+				return err
+			}
+		}
+		// The transport has already decompressed ordinary gzip responses. Limit
+		// what ReverseProxy reads into the recorder, then close the real body.
+		response.Body = limitedRenderBody{Reader: io.LimitReader(response.Body, maxStaticRenderBytes+1), Closer: response.Body}
+		return nil
+	}
+	proxy.ServeHTTP(rec, r)
 	response := rec.Result()
 	defer response.Body.Close()
+	if rec.Body.Len() > maxStaticRenderBytes {
+		http.Error(w, "render unavailable", http.StatusBadGateway)
+		return
+	}
 	mediaType, _, mediaErr := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	if response.StatusCode != http.StatusOK || mediaErr != nil || mediaType != "text/html" {
 		copyProxyResponse(w, rec)
 		return
 	}
-	if rec.Body.Len() > maxStaticRenderBytes || response.Header.Get("Content-Encoding") != "" {
+	if response.Header.Get("Content-Encoding") != "" {
 		http.Error(w, "render unavailable", http.StatusBadGateway)
 		return
 	}
@@ -55,15 +73,8 @@ func (s *Server) proxyStaticRender(w http.ResponseWriter, r *http.Request) {
 	}
 	hash := sha256.Sum256(page)
 	etag := `"web-static-` + base64.RawURLEncoding.EncodeToString(hash[:]) + `"`
-	for key, values := range response.Header {
-		switch strings.ToLower(key) {
-		case "content-security-policy", "x-frame-options", "content-length", "content-encoding", "etag", "cache-control", "content-type":
-			continue
-		}
-		for _, value := range values {
-			w.Header().Add(key, value)
-		}
-	}
+	// Do not copy upstream navigation or resource-opening headers (Refresh,
+	// Link, Location, etc.) onto an agent-controlled page.
 	w.Header().Set("Content-Security-Policy", staticRenderCSP)
 	w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 	w.Header().Set("X-DNS-Prefetch-Control", "off")
@@ -79,6 +90,11 @@ func (s *Server) proxyStaticRender(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Length", strconv.Itoa(len(page)))
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(page)
+}
+
+type limitedRenderBody struct {
+	io.Reader
+	io.Closer
 }
 
 func matchesStaticETag(header, etag string) bool {

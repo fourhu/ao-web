@@ -1,0 +1,3 @@
+import{a as e}from"./chunk-Cyuzqnbw.js";import{Xc as t}from"./label-By48dRJY.js";import{t as n}from"./react-Bi8cP4Js.js";import{I as r}from"./effort-BFSyHdWS.js";var i=e(n()),a=[];function o(e,n,{hostId:o,keep:s=[],skip:c=!1,modelID:l}={}){let u=!c&&!!e,{settings:d}=t(o,u),f=u&&e?d?.harnessDefaults?.[e]?.disabledModels:void 0,p=s.filter(e=>!!e).join(`
+`);return(0,i.useMemo)(()=>r(n??a,f,p?p.split(`
+`):[],l),[f,p,l,n])}export{o as t};

@@ -67,6 +67,18 @@ describe("render activity", () => {
 		expect(frame().getAttribute("sandbox")).toBe("");
 		expect(frame().style.height).toBe("300px");
 		expect(screen.getByText(/Desktop preview checks are unavailable/)).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Wrap content" })).not.toBeInTheDocument();
+	});
+
+	it("does not offer ineffective wrapping in the Web render dialog", async () => {
+		vi.stubEnv("VITE_AO_WEB", "1");
+		const user = userEvent.setup();
+		render(<ActivityRow activity={renderActivity()} />);
+		await user.click(screen.getByRole("button", { name: "Expand page" }));
+		const dialog = screen.getByRole("dialog");
+		expect(within(dialog).queryByRole("button", { name: "Wrap content" })).not.toBeInTheDocument();
+		expect(within(dialog).getByRole("button", { name: "View source" })).toBeInTheDocument();
+		expect(within(dialog).getByRole("button", { name: "Save page" })).toBeInTheDocument();
 	});
 
 	it("follows the daemon to a new port, so a frame never points at a dead one", () => {
@@ -555,6 +567,13 @@ describe("artifact activity", () => {
 		renderArtifact();
 		expect(artifactFrame().getAttribute("src")).toMatch(/^http:\/\/ao-inline-artifact\.x\.localhost:3001\/q3\/Q3%20\(final\)\.html#ao-theme=/);
 		expect(artifactFrame().getAttribute("sandbox")).toBe("allow-scripts allow-forms allow-same-origin");
+	});
+
+	it("keeps artifact wrapping and sandbox permissions in Web", () => {
+		vi.stubEnv("VITE_AO_WEB", "1");
+		renderArtifact();
+		expect(artifactFrame().getAttribute("sandbox")).toBe("allow-scripts allow-forms allow-same-origin");
+		expect(screen.getByRole("button", { name: "Wrap content" })).toBeInTheDocument();
 	});
 
 	it("never frames an inline URL off the inline-artifact origin", () => {

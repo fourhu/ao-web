@@ -31,6 +31,8 @@ const { chromium } = require("../official-renderer-v0159/frontend/node_modules/p
 		});
 		const frame = page.frameLocator('iframe[title="Turns by day"]');
 		await frame.getByText("Visible cell").waitFor({ state: "visible" });
+		await page.waitForTimeout(200);
+		if (!(await frame.getByText("Visible cell").isVisible())) throw new Error("render navigated away");
 		const color = await frame.locator("td").evaluate((node) => getComputedStyle(node).color);
 		if (color !== "rgb(12, 34, 56)") throw new Error(`inline CSS missing: ${color}`);
 		if (await page.locator("body").getAttribute("data-leaked")) throw new Error("agent script reached parent");
