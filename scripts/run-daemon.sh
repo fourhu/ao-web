@@ -15,7 +15,7 @@ unset AO_API_KEY
 
 usage() {
   cat <<'EOF'
-Usage: bash scripts/run-daemon.sh --foreground [--port PORT] [--web-port PORT] [--agent AGENT] [--pi-approve]
+Usage: bash scripts/run-daemon.sh --foreground [--reuse-existing] [--port PORT] [--web-port PORT] [--agent AGENT] [--pi-approve]
        [--approve-for-me | --ask-for-approval | --full-access]
        [--orchestrator-agent AGENT] [--orchestrator-model MODEL] [--orchestrator-effort EFFORT]
        [--orchestrator-rules TEXT]
@@ -23,7 +23,9 @@ Usage: bash scripts/run-daemon.sh --foreground [--port PORT] [--web-port PORT] [
        [--reviewer-agent AGENT] [--reviewer-model MODEL] [--reviewer-effort EFFORT]
        bash scripts/run-daemon.sh serve [--agent AGENT] [--pi-approve] [AO serve options]
 
---foreground starts AO and ao-web together. Ctrl+C stops both.
+--foreground starts AO and ao-web together. Ctrl+C stops both owned processes.
+--reuse-existing attaches Web to a ready AO daemon for the same data directory.
+  Ctrl+C then stops Web only. If AO is stopped, both processes start normally.
 --port defaults to AO_PORT or 3001.
 --web-port overrides the port in AO_WEB_LISTEN (default 127.0.0.1:8080).
 --agent sets the default to pi, codex or opencode (default pi).
@@ -104,6 +106,46 @@ ao_status() (
   ao status --json
 )
 
+parse_ready_status() {
+  local status="$1" expected_dir="$2" expected_port="${3:-}"
+  printf '%s' "$status" | python3 -c '
+import json, os, sys
+try:
+    value = json.load(sys.stdin)
+    if not isinstance(value, dict): raise ValueError("not an object")
+    if value.get("state") != "ready" or value.get("health") != "ok" or value.get("ready") != "ready":
+        raise ValueError("daemon is not healthy and ready")
+    pid, port, data_dir = value.get("pid"), value.get("port"), value.get("dataDir")
+    if type(pid) is not int or pid <= 0 or type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("invalid daemon PID or port")
+    if not isinstance(data_dir, str) or not os.path.isabs(data_dir):
+        raise ValueError("missing absolute daemon dataDir")
+    if os.path.realpath(data_dir) != os.path.realpath(sys.argv[1]):
+        raise ValueError("daemon dataDir does not match AO_DATA_DIR")
+    if sys.argv[2] and port != int(sys.argv[2]):
+        raise ValueError("daemon port does not match the requested AO_PORT/--port")
+    print(f"{pid} {port}")
+except (ValueError, TypeError, json.JSONDecodeError) as exc:
+    print(f"Cannot reuse AO: {exc}. Check ao status --json or start with a matching AO_DATA_DIR and port.", file=sys.stderr)
+    sys.exit(1)
+' "$expected_dir" "$expected_port"
+}
+
+status_state() {
+  printf '%s' "$1" | python3 -c '
+import json, sys
+try:
+    value = json.load(sys.stdin)
+    state = value["state"]
+    if not isinstance(state, str) or state not in ("stopped", "stale", "ready", "unhealthy", "not_ready"):
+        raise ValueError("unknown AO state")
+    print(state)
+except (ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
+    print(f"Invalid ao status --json response: {exc}", file=sys.stderr)
+    sys.exit(1)
+'
+}
+
 cleanup() {
   local status=$? pid deadline
   trap - EXIT
@@ -157,18 +199,20 @@ wait_for_ao() {
 
 run_foreground() {
   local ao_port="${AO_PORT:-3001}" web_port="" default_agent="" codex_approval="" root status
+  local reuse_existing=0 explicit_port="" existing_pid="" existing_port="" identity="" current="" state=""
   local role_agent
-  local stopped_re='"state"[[:space:]]*:[[:space:]]*"(stopped|stale)"'
   AO_PID=
   WEB_PID=
   BUILD_PID=
   RUN_DIR=
+  [[ -z "${AO_PORT+x}" ]] || explicit_port="$ao_port"
 
   while (($#)); do
     case "$1" in
       --foreground) ;;
-      --port) [[ $# -ge 2 ]] || die "--port requires a port."; ao_port="$2"; shift ;;
-      --port=*) ao_port="${1#*=}" ;;
+      --reuse-existing) reuse_existing=1 ;;
+      --port) [[ $# -ge 2 ]] || die "--port requires a port."; ao_port="$2"; explicit_port="$ao_port"; shift ;;
+      --port=*) ao_port="${1#*=}"; explicit_port="$ao_port" ;;
       --web-port) [[ $# -ge 2 ]] && valid_port "$2" || die "--web-port requires a valid port."; web_port="$2"; shift ;;
       --web-port=*) web_port="${1#*=}"; valid_port "$web_port" || die "--web-port requires a valid port." ;;
       --agent) [[ $# -ge 2 && -n "$2" ]] || die "--agent requires an agent."; default_agent="$2"; shift ;;
@@ -226,8 +270,21 @@ run_foreground() {
   refuse_mobile_pairings
 
   status=$(ao_status) || die "Could not check AO daemon status."
-  [[ "$status" =~ $stopped_re ]] || die "AO is already running for this data directory. Stop it with ao stop before starting this script."
-  configure_pi_auto_trust
+  state=$(status_state "$status") || die "Could not validate AO daemon status."
+  if [[ "$state" != stopped && "$state" != stale ]]; then
+    if (( ! reuse_existing )); then
+      die "AO is already running. To attach Web without restarting it, use: bash scripts/run-daemon.sh --foreground --reuse-existing. Its original privacy, Cloud, telemetry and harness settings remain in effect; inspect them before reuse."
+    fi
+    [[ "${AO_WEB_PI_AUTO_APPROVE:-}" != 1 ]] || die "--pi-approve/AO_WEB_PI_AUTO_APPROVE=1 requires starting a new AO daemon; it cannot change an existing daemon."
+    identity=$(parse_ready_status "$status" "$AO_DATA_DIR" "$explicit_port") || die "Refusing to attach to AO."
+    read -r existing_pid existing_port <<< "$identity"
+    kill -0 "$existing_pid" 2>/dev/null || die "Cannot reuse AO: daemon PID is not live."
+    ao_port="$existing_port"
+    export AO_PORT="$ao_port" AO_WEB_AO_URL="http://127.0.0.1:$ao_port"
+    printf 'Reusing AO PID %s on port %s. Existing daemon startup privacy, Cloud, telemetry and harness settings cannot be changed here.\n' "$existing_pid" "$ao_port" >&2
+  else
+    configure_pi_auto_trust
+  fi
 
   root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
   RUN_DIR=$(mktemp -d)
@@ -246,15 +303,27 @@ run_foreground() {
   wait "$BUILD_PID"
   BUILD_PID=
 
-  (
-    unset AO_WEB_LOGIN_TOKEN AO_WEB_SESSION_SECRET
-    exec ao serve --foreground --port "$AO_PORT"
-  ) &
-  AO_PID=$!
-  wait_for_ao
+  if [[ -n "$existing_pid" ]]; then
+    status=$(ao_status) || die "Could not recheck AO daemon status after Web build."
+    current=$(parse_ready_status "$status" "$AO_DATA_DIR" "$ao_port") || die "AO changed during Web build; refusing to attach."
+    [[ "$current" == "$identity" ]] || die "AO PID or port changed during Web build; refusing to attach."
+    kill -0 "$existing_pid" 2>/dev/null || die "AO daemon exited during Web build."
+  else
+    (
+      unset AO_WEB_LOGIN_TOKEN AO_WEB_SESSION_SECRET
+      exec ao serve --foreground --port "$AO_PORT"
+    ) &
+    AO_PID=$!
+    wait_for_ao
+  fi
 
   "$RUN_DIR/ao-web" &
   WEB_PID=$!
+  if [[ -n "$existing_pid" ]]; then
+    printf 'AO is ready on port %s. Starting Web on %s. Press Ctrl+C to stop Web only.\n' "$AO_PORT" "$AO_WEB_LISTEN"
+    wait "$WEB_PID"
+    return
+  fi
   printf 'AO is ready on port %s. Starting Web on %s. Press Ctrl+C to stop both.\n' "$AO_PORT" "$AO_WEB_LISTEN"
 
   while kill -0 "$AO_PID" 2>/dev/null && kill -0 "$WEB_PID" 2>/dev/null; do

@@ -24,6 +24,8 @@ import time
 state = Path(os.environ["AO_TEST_STATE"])
 tool = Path(sys.argv[0]).name
 if tool == "go":
+    if os.environ.get("AO_TEST_BUILD_FAIL"):
+        sys.exit(19)
     if os.environ.get("AO_TEST_BUILD_WAIT"):
         def stop_build(signum, frame):
             (state / "build.stopped").touch()
@@ -33,12 +35,18 @@ if tool == "go":
         (state / "build.json").write_text(json.dumps({"pid": os.getpid()}))
         while True:
             time.sleep(0.05)
+    if os.environ.get("AO_TEST_BUILD_PAUSE"):
+        (state / "build.started").touch()
+        while (state / "build.pause").exists():
+            time.sleep(0.05)
     binary = Path(sys.argv[sys.argv.index("-o") + 1])
     shutil.copy2(sys.argv[0], binary)
     sys.exit(0)
 
 if tool == "ao" and sys.argv[1:] == ["status", "--json"]:
-    if os.environ.get("AO_TEST_EXISTING"):
+    if (state / "existing.json").exists():
+        print((state / "existing.json").read_text())
+    elif os.environ.get("AO_TEST_EXISTING"):
         print(json.dumps({"state": "ready", "pid": 123, "port": 3001}))
     elif (state / "ao.json").exists():
         print((state / "ao.json").read_text())
@@ -141,15 +149,28 @@ class ForegroundTest(unittest.TestCase):
         self.trust_extension = self.state / "pi-agent" / "extensions" / "ao-web-project-trust.ts"
 
     def launch(self, *args, **env):
+        effective_env = {**self.env, **env}
+        effective_env = {key: value for key, value in effective_env.items() if value is not None}
         process = subprocess.Popen(
             ["/bin/bash", str(LAUNCHER), *args],
-            env={**self.env, **env},
+            env=effective_env,
             cwd=self.state,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
         self.addCleanup(self.stop_process, process)
+        return process
+
+    def existing_daemon(self, port=3001, **status):
+        process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                                   start_new_session=True)
+        self.addCleanup(self.stop_process, process)
+        record = {"state": "ready", "pid": process.pid, "port": port,
+                  "dataDir": str((self.state / "data").resolve()),
+                  "health": "ok", "ready": "ready"}
+        record.update(status)
+        (self.state / "existing.json").write_text(json.dumps(record))
         return process
 
     def stop_process(self, process):
@@ -362,6 +383,103 @@ class ForegroundTest(unittest.TestCase):
         self.assertNotEqual(process.wait(timeout=5), 0)
         self.assertFalse((self.state / "ao.json").exists())
         self.assertFalse((self.state / "ao-web.json").exists())
+
+    def test_reuse_existing_autodetects_port_and_stops_web_only(self):
+        existing = self.existing_daemon(port=3117)
+        process = self.launch("--foreground", "--reuse-existing", AO_PORT=None)
+        web = self.wait_for_marker("ao-web.json")
+        self.assertEqual(web["ao"], "http://127.0.0.1:3117")
+        self.assertFalse((self.state / "ao.json").exists())
+        process.terminate()
+        self.assertEqual(process.wait(timeout=5), 143)
+        self.assertIsNone(existing.poll())
+        self.assertTrue((self.state / "ao-web.stopped").exists())
+        self.assertFalse((self.state / "ao.stopped").exists())
+
+    def test_reuse_existing_serve_alias_and_matching_explicit_port(self):
+        existing = self.existing_daemon(port=3117)
+        process = self.launch("serve", "--foreground", "--reuse-existing", "--port", "3117")
+        self.assertEqual(self.wait_for_marker("ao-web.json")["ao"], "http://127.0.0.1:3117")
+        process.send_signal(signal.SIGINT)
+        self.assertEqual(process.wait(timeout=5), 130)
+        self.assertIsNone(existing.poll())
+
+    def test_reuse_existing_rejects_port_data_state_pid_and_malformed_status(self):
+        existing = self.existing_daemon(port=3117)
+        good = json.loads((self.state / "existing.json").read_text())
+        variants = [
+            ({}, {"AO_PORT": "3001"}),
+            ({"dataDir": str(self.state / "elsewhere")}, {"AO_PORT": None}),
+            ({"state": "unhealthy"}, {"AO_PORT": None}),
+            ({"pid": 99999999}, {"AO_PORT": None}),
+            ({"port": "3117"}, {"AO_PORT": None}),
+            ({"health": "bad"}, {"AO_PORT": None}),
+        ]
+        for changes, env in variants:
+            with self.subTest(changes=changes):
+                (self.state / "existing.json").write_text(json.dumps({**good, **changes}))
+                process = self.launch("--foreground", "--reuse-existing", **env)
+                self.assertNotEqual(process.wait(timeout=5), 0)
+                self.assertFalse((self.state / "ao-web.json").exists())
+                self.assertIsNone(existing.poll())
+        (self.state / "existing.json").write_text("{bad json")
+        process = self.launch("--foreground", "--reuse-existing", AO_PORT=None)
+        self.assertNotEqual(process.wait(timeout=5), 0)
+        self.assertFalse((self.state / "ao-web.json").exists())
+
+    def test_reuse_existing_rechecks_after_build(self):
+        existing = self.existing_daemon()
+        (self.state / "build.pause").touch()
+        process = self.launch("--foreground", "--reuse-existing", AO_TEST_BUILD_PAUSE="1")
+        deadline = time.monotonic() + 5
+        while not (self.state / "build.started").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertTrue((self.state / "build.started").exists())
+        record = json.loads((self.state / "existing.json").read_text())
+        record["pid"] = existing.pid + 1
+        (self.state / "existing.json").write_text(json.dumps(record))
+        (self.state / "build.pause").unlink()
+        self.assertNotEqual(process.wait(timeout=5), 0)
+        self.assertFalse((self.state / "ao-web.json").exists())
+        self.assertIsNone(existing.poll())
+
+    def test_reuse_existing_web_failure_and_pi_approval_do_not_touch_daemon(self):
+        existing = self.existing_daemon()
+        process = self.launch("--foreground", "--reuse-existing", AO_TEST_WEB_FAIL="1")
+        self.assertEqual(process.wait(timeout=5), 23)
+        self.assertIsNone(existing.poll())
+        (self.state / "ao-web.json").unlink()
+        process = self.launch("--foreground", "--reuse-existing", "--pi-approve")
+        self.assertNotEqual(process.wait(timeout=5), 0)
+        self.assertFalse(self.trust_extension.exists())
+        self.assertFalse((self.state / "ao-web.json").exists())
+        self.assertIsNone(existing.poll())
+
+    def test_reuse_existing_build_failure_leaves_daemon_running(self):
+        existing = self.existing_daemon()
+        process = self.launch("--foreground", "--reuse-existing", AO_TEST_BUILD_FAIL="1")
+        self.assertEqual(process.wait(timeout=5), 19)
+        self.assertIsNone(existing.poll())
+        self.assertFalse((self.state / "ao-web.json").exists())
+
+    def test_reuse_existing_keeps_mobile_pairing_guard(self):
+        existing = self.existing_daemon()
+        mobile = self.state / "data" / "mobile"
+        mobile.mkdir(parents=True)
+        (mobile / "push-devices.json").write_text(
+            json.dumps({"devices": [{"installId": "synthetic", "token": "synthetic-secret"}]}))
+        process = self.launch("--foreground", "--reuse-existing")
+        self.assertNotEqual(process.wait(timeout=5), 0)
+        self.assertIsNone(existing.poll())
+        self.assertFalse((self.state / "ao-web.json").exists())
+
+    def test_reuse_existing_stopped_starts_both(self):
+        process = self.launch("--foreground", "--reuse-existing")
+        self.wait_for_marker("ao-web.json")
+        self.assertTrue((self.state / "ao.json").exists())
+        process.terminate()
+        self.assertEqual(process.wait(timeout=5), 143)
+        self.assertTrue((self.state / "ao.stopped").exists())
 
     def test_invalid_web_port_does_not_start_services(self):
         process = self.launch("--foreground", "--web-port", "65536")

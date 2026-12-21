@@ -26,7 +26,17 @@ Start AO and the Web server in a single terminal:
 bash scripts/run-daemon.sh --foreground
 ```
 
-The script prompts for a Web login token unless `AO_WEB_LOGIN_TOKEN` is already set. Open http://127.0.0.1:8080 and use that token. Press Ctrl+C to stop both services. If a daemon is already running for the same data directory, stop it with `ao stop` before launching this mode.
+The script prompts for a Web login token unless `AO_WEB_LOGIN_TOKEN` is already set. Open http://127.0.0.1:8080 and use that token. Press Ctrl+C to stop both services it started.
+
+If AO is already running after a reboot, explicitly attach Web to that daemon:
+
+```bash
+bash scripts/run-daemon.sh --foreground --reuse-existing
+```
+
+`bash scripts/run-daemon.sh serve --foreground --reuse-existing` is equivalent. The launcher requires a ready daemon with a live PID and the same canonical `AO_DATA_DIR`, reads its actual port from `ao status --json`, and rechecks it after building Web. If you set `AO_PORT` or `--port`, it must match the running daemon. Ctrl+C stops Web only; it never stops or restarts the reused AO daemon. If AO is stopped or stale, this flag starts both processes as usual. A mismatched, unhealthy, or unverified daemon is rejected.
+
+The launcher's privacy, Cloud, telemetry, and harness environment settings apply only when it starts AO. They cannot change an existing daemon; inspect that daemon's own startup settings before reuse. `--pi-approve` (or `AO_WEB_PI_AUTO_APPROVE=1`) is rejected when attaching because it requires daemon startup. Agent, role, and permission defaults supplied here still configure Web only when attaching. Web login, Origin checks, and mobile pairing checks remain active. Use a local AO daemon; the launcher does not attach to remote URLs.
 
 To select different ports, run:
 
