@@ -187,15 +187,21 @@ class ForegroundTest(unittest.TestCase):
                 else:
                     status_code = 200
                     payload = json.dumps(response).encode()
-                self.send_response(status_code)
-                self.send_header("Content-Type", "application/json")
-                if status_code == 302:
-                    self.send_header("Location", "http://127.0.0.1:1/readyz")
-                self.send_header("Content-Length", str(len(payload)))
-                self.end_headers()
                 try:
-                    self.wfile.write(payload)
-                except BrokenPipeError:
+                    time.sleep(settings.get("headerDelay", 0) if override.exists() else 0)
+                    self.send_response(status_code)
+                    self.send_header("Content-Type", "application/json")
+                    if status_code == 302:
+                        self.send_header("Location", "http://127.0.0.1:1/readyz")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    chunk_size = settings.get("chunkSize", len(payload)) if override.exists() else len(payload)
+                    for offset in range(0, len(payload), chunk_size):
+                        self.wfile.write(payload[offset:offset + chunk_size])
+                        self.wfile.flush()
+                        if offset + chunk_size < len(payload):
+                            time.sleep(settings.get("chunkDelay", 0) if override.exists() else 0)
+                except OSError:
                     pass
 
             def log_message(self, *_args):
@@ -513,6 +519,18 @@ class ForegroundTest(unittest.TestCase):
                 (self.state / "probe.json").write_text(json.dumps(settings))
                 process = self.launch("--foreground", "--reuse-existing", AO_PORT=None)
                 self.assertNotEqual(process.wait(timeout=5), 0)
+                self.assertFalse((self.state / "ao-web.json").exists())
+                self.assertIsNone(existing.poll())
+
+    def test_reuse_existing_probe_has_total_deadline(self):
+        existing = self.existing_daemon()
+        for settings in ({"chunkSize": 25, "chunkDelay": 0.6}, {"headerDelay": 3.0}):
+            with self.subTest(settings=settings):
+                (self.state / "probe.json").write_text(json.dumps(settings))
+                started = time.monotonic()
+                process = self.launch("--foreground", "--reuse-existing", AO_PORT=None)
+                self.assertNotEqual(process.wait(timeout=5), 0)
+                self.assertLess(time.monotonic() - started, 3.5)
                 self.assertFalse((self.state / "ao-web.json").exists())
                 self.assertIsNone(existing.poll())
 

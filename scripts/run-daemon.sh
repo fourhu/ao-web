@@ -136,10 +136,17 @@ verify_daemon_probe() {
 import http.client
 import json
 import os
+import signal
 import sys
 
 pid, port, data_dir = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
 connection = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+
+def deadline_expired(_signum, _frame):
+    raise TimeoutError("/readyz probe exceeded 2 seconds total")
+
+previous_handler = signal.signal(signal.SIGALRM, deadline_expired)
+signal.setitimer(signal.ITIMER_REAL, 2)
 try:
     connection.request("GET", "/readyz", headers={"Accept": "application/json"})
     response = connection.getresponse()
@@ -164,6 +171,8 @@ except (OSError, ValueError, TypeError, http.client.HTTPException) as exc:
     print(f"Cannot reuse AO: {exc}. Check the daemon data directory and ao status --json.", file=sys.stderr)
     sys.exit(1)
 finally:
+    signal.setitimer(signal.ITIMER_REAL, 0)
+    signal.signal(signal.SIGALRM, previous_handler)
     connection.close()
 PY
 }
