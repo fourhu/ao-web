@@ -131,6 +131,43 @@ except (ValueError, TypeError, json.JSONDecodeError) as exc:
 ' "$expected_dir" "$expected_port"
 }
 
+verify_daemon_probe() {
+  python3 - "$1" "$2" "$3" <<'PY'
+import http.client
+import json
+import os
+import sys
+
+pid, port, data_dir = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
+connection = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+try:
+    connection.request("GET", "/readyz", headers={"Accept": "application/json"})
+    response = connection.getresponse()
+    if response.status != 200:
+        raise ValueError(f"/readyz returned HTTP {response.status}")
+    raw = response.read((64 << 10) + 1)
+    if len(raw) > 64 << 10:
+        raise ValueError("/readyz response exceeds 64 KiB")
+    value = json.loads(raw)
+    if not isinstance(value, dict):
+        raise ValueError("/readyz is not an object")
+    if value.get("status") != "ready" or value.get("service") != "agent-orchestrator-daemon":
+        raise ValueError("/readyz does not identify a ready AO daemon")
+    if type(value.get("pid")) is not int or value["pid"] != pid:
+        raise ValueError("/readyz PID differs from ao status")
+    working_dir = value.get("workingDirectory")
+    if not isinstance(working_dir, str) or not os.path.isabs(working_dir):
+        raise ValueError("/readyz has no absolute workingDirectory")
+    if os.path.realpath(working_dir) != os.path.realpath(data_dir):
+        raise ValueError("/readyz workingDirectory differs from AO_DATA_DIR")
+except (OSError, ValueError, TypeError, http.client.HTTPException) as exc:
+    print(f"Cannot reuse AO: {exc}. Check the daemon data directory and ao status --json.", file=sys.stderr)
+    sys.exit(1)
+finally:
+    connection.close()
+PY
+}
+
 status_state() {
   printf '%s' "$1" | python3 -c '
 import json, sys
@@ -279,6 +316,7 @@ run_foreground() {
     identity=$(parse_ready_status "$status" "$AO_DATA_DIR" "$explicit_port") || die "Refusing to attach to AO."
     read -r existing_pid existing_port <<< "$identity"
     kill -0 "$existing_pid" 2>/dev/null || die "Cannot reuse AO: daemon PID is not live."
+    verify_daemon_probe "$existing_pid" "$existing_port" "$AO_DATA_DIR" || die "Refusing to attach to unverified AO daemon."
     ao_port="$existing_port"
     export AO_PORT="$ao_port" AO_WEB_AO_URL="http://127.0.0.1:$ao_port"
     printf 'Reusing AO PID %s on port %s. Existing daemon startup privacy, Cloud, telemetry and harness settings cannot be changed here.\n' "$existing_pid" "$ao_port" >&2
@@ -308,6 +346,7 @@ run_foreground() {
     current=$(parse_ready_status "$status" "$AO_DATA_DIR" "$ao_port") || die "AO changed during Web build; refusing to attach."
     [[ "$current" == "$identity" ]] || die "AO PID or port changed during Web build; refusing to attach."
     kill -0 "$existing_pid" 2>/dev/null || die "AO daemon exited during Web build."
+    verify_daemon_probe "$existing_pid" "$existing_port" "$AO_DATA_DIR" || die "AO identity changed during Web build; refusing to attach."
   else
     (
       unset AO_WEB_LOGIN_TOKEN AO_WEB_SESSION_SECRET
