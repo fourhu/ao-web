@@ -1,0 +1,1 @@
+import{o as e}from"./rolldown-runtime-DAXXjFlN.js";import{t}from"./react-BUD3sqOU.js";var n=e(t()),r=(0,n.createContext)(null),i=r.Provider;function a(){let e=(0,n.useContext)(r);if(!e)throw Error(`useShell must be used within the _shell layout route`);return e}function o(){return(0,n.useContext)(r)}export{a as n,o as r,i as t};

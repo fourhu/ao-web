@@ -1,5 +1,9 @@
 # Go toolchain (IMG-01)
 
+## Paired AO daemon
+
+The Web module and its image stage retain the Go 1.26 pins. A separate daemon stage uses Go 1.27.5 as required by the pinned upstream `backend/go.mod` and `go.work`. The upstream revision comes from `official-renderer-v0159/UPSTREAM-COMMIT.txt`. The distribution in versions.lock now supplies tmux only.
+
 ## Previous local test (do not rewrite history)
 
 On 2026-12-07 this worktree ran `go test ./internal/web` with **37 passing** tests using:

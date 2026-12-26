@@ -34,6 +34,9 @@ func NewServer(cfg Config) (*Server, error) {
 	if cfg.AOBaseURL == nil {
 		return nil, errors.New("AO base URL is required")
 	}
+	if err := cfg.validateNoPassword(); err != nil {
+		return nil, err
+	}
 	if cfg.EnableAccountManagement {
 		if cfg.PublicURL != nil && cfg.PublicURL.Scheme != "https" && !isLoopbackHost(cfg.PublicURL.Host) {
 			return nil, errors.New("account management requires HTTPS for a public origin")
@@ -93,14 +96,25 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.cfg.NoPassword && !s.allowLocalRequest(r) {
+		http.Error(w, "local same-origin access required", http.StatusForbidden)
+		return
+	}
+
 	if (r.URL.Path == "/" || r.URL.Path == "/index.html") && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 		if _, ok := s.authenticate(r); !ok {
 			serveLoginPage(w, r)
 			return
 		}
 	}
-	if (r.URL.Path == "/login" || r.URL.Path == "/auth/login") && serveLoginPage(w, r) {
-		return
+	if r.URL.Path == "/login" || r.URL.Path == "/auth/login" {
+		if s.cfg.NoPassword && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		if serveLoginPage(w, r) {
+			return
+		}
 	}
 	if serveUI(w, r, s.cfg) {
 		return
@@ -110,10 +124,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/healthz":
 		s.proxy.ServeHTTP(w, r.Clone(r.Context()))
 		return
-	case r.URL.Path == "/auth/login" && r.Method == http.MethodPost:
+	case !s.cfg.NoPassword && r.URL.Path == "/auth/login" && r.Method == http.MethodPost:
 		s.handleLogin(w, r)
 		return
-	case r.URL.Path == "/auth/logout" && r.Method == http.MethodPost:
+	case !s.cfg.NoPassword && r.URL.Path == "/auth/logout" && r.Method == http.MethodPost:
 		if !s.trustedOriginForRequest(r, r.Header.Get("Origin")) {
 			http.Error(w, "origin not allowed", http.StatusForbidden)
 			return
@@ -127,7 +141,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.URL.Path == "/mux" {
+	if r.URL.Path == "/mux" || r.URL.Path == "/api/v1/dictation/stream" {
 		if !isWebSocketUpgrade(r) {
 			http.Error(w, "route not allowed", http.StatusNotFound)
 			return
@@ -357,7 +371,7 @@ func (s *Server) allowedPathAndMethod(method, p string) bool {
 	if isSCMNetworkRoute(method, p) {
 		return s.cfg.EnableSCMNetwork
 	}
-	if isRetainedLocalExactRoute(method, p) {
+	if isSyncedLocalRoute(method, p) || isRetainedLocalExactRoute(method, p) {
 		return true
 	}
 	if method == http.MethodGet {
@@ -540,7 +554,7 @@ func isSCMNetworkRoute(method, p string) bool {
 			return method == http.MethodPost
 		case "stack":
 			return method == http.MethodGet || method == http.MethodPost
-		case "attachment-access":
+		case "attachment-access", "merge-access":
 			return method == http.MethodGet
 		}
 	}
@@ -553,7 +567,7 @@ func isSCMNetworkRoute(method, p string) bool {
 	if len(parts) == 8 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "sessions" && parts[3] != "" && parts[4] == "pr" && parts[5] != "" && parts[6] == "file" && parts[7] == "revision" {
 		return method == http.MethodGet
 	}
-	if p == "/api/v1/github/status" || p == "/api/v1/system/github-auth" {
+	if p == "/api/v1/github/repository" || p == "/api/v1/github/status" || p == "/api/v1/system/github-auth" {
 		return method == http.MethodGet
 	}
 	if p == "/api/v1/system/github-auth/terminal" {
@@ -742,7 +756,13 @@ func isHarnessDefaultSettingPath(p string) bool {
 }
 
 func isLocalSettingsPath(p string) bool {
-	return p == "/api/v1/settings/session-interface" || p == "/api/v1/settings/session-retention" || isHarnessDefaultSettingPath(p)
+	switch p {
+	case "/api/v1/settings/session-interface", "/api/v1/settings/session-retention",
+		"/api/v1/settings/orchestrator-mode", "/api/v1/settings/orchestrator-notifications",
+		"/api/v1/settings/archive-on-merge", "/api/v1/settings/canvas", "/api/v1/settings/commit-attribution", "/api/v1/settings/notifications-revamp":
+		return true
+	}
+	return isHarnessDefaultSettingPath(p)
 }
 
 func validLocalSettingsPatch(path string, body []byte) bool {
@@ -752,6 +772,18 @@ func validLocalSettingsPatch(path string, body []byte) bool {
 	}
 	var allowed string
 	switch {
+	case path == "/api/v1/settings/orchestrator-mode":
+		var mode string
+		return len(fields) == 1 && json.Unmarshal(fields["mode"], &mode) == nil && (mode == "v1" || mode == "v2")
+	case path == "/api/v1/settings/orchestrator-notifications":
+		for key, value := range fields {
+			if (key != "needsYou" && key != "routines") || (string(value) != "true" && string(value) != "false") {
+				return false
+			}
+		}
+		return len(fields) > 0
+	case path == "/api/v1/settings/archive-on-merge", path == "/api/v1/settings/canvas", path == "/api/v1/settings/commit-attribution", path == "/api/v1/settings/notifications-revamp":
+		return len(fields) == 1 && (string(fields["enabled"]) == "true" || string(fields["enabled"]) == "false")
 	case path == "/api/v1/settings/session-interface":
 		allowed = "defaultSessionMode"
 	case path == "/api/v1/settings/session-retention":
@@ -1013,7 +1045,29 @@ func (s *Server) clearSessionCookie(w http.ResponseWriter) {
 	})
 }
 
+// allowLocalRequest restricts passwordless access before serving any route.
+// Write requests and WebSocket upgrades still require a matching Origin.
+func (s *Server) allowLocalRequest(r *http.Request) bool {
+	// Use the socket peer, never a client-supplied forwarding header.
+	peer, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil || !net.ParseIP(peer).IsLoopback() {
+		return false
+	}
+	if origin := r.Header.Get("Origin"); origin != "" && !s.trustedOriginForRequest(r, origin) {
+		return false
+	}
+	// Permit an external link to the homepage, but no cross-origin data reads.
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "cross-site", "same-site":
+		return r.Method == http.MethodGet && r.URL.Path == "/" && r.Header.Get("Sec-Fetch-Mode") == "navigate"
+	}
+	return true
+}
+
 func (s *Server) authenticate(r *http.Request) (int64, bool) {
+	if s.cfg.NoPassword {
+		return 0, true
+	}
 	c, err := r.Cookie(s.cfg.CookieName)
 	if err != nil || c.Value == "" {
 		return 0, false

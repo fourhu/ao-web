@@ -1,0 +1,1 @@
+import{F as e,N as t}from"./telemetry-CChnpW2S.js";import{i as n}from"./api-client-B99qWkiC.js";function r(i,a){let o=Error(n(i,a),{cause:i});return Error.captureStackTrace?.(o,r),t(i)&&e(o),o}export{r as t};

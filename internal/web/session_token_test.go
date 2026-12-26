@@ -11,6 +11,7 @@ import (
 )
 
 func TestLoadConfigFromEnvRequiresLoginToken(t *testing.T) {
+	t.Setenv("AO_WEB_NO_PASSWORD", "")
 	t.Setenv("AO_WEB_LOGIN_TOKEN", "")
 	t.Setenv("AO_WEB_AO_URL", "http://127.0.0.1:3001")
 	if _, err := LoadConfigFromEnv(); err == nil {

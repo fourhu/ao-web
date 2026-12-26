@@ -1,0 +1,1 @@
+import{t as e}from"./bridge-pYYRXhvT.js";import{m as t,p as n}from"./api-client-B99qWkiC.js";function r(e){t(e),e.state===`ready`&&e.port?n(`http://127.0.0.1:${e.port}`):n(null)}async function i(){let e=await a();return r(e),e}function a(){return e.daemon.getStatus()}export{a as n,i as r,r as t};

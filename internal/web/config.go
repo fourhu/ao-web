@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"strconv"
@@ -16,6 +17,7 @@ type Config struct {
 	AOBaseURL                *url.URL
 	PublicURL                *url.URL
 	LoginToken               string
+	NoPassword               bool
 	SessionSecret            []byte
 	SessionTTL               time.Duration
 	CookieSecure             bool
@@ -66,8 +68,15 @@ func LoadConfigFromEnv() (Config, error) {
 		publicURL = u
 	}
 
+	noPassword := os.Getenv("AO_WEB_NO_PASSWORD") == "1"
 	loginToken := os.Getenv("AO_WEB_LOGIN_TOKEN")
-	if loginToken == "" {
+	if noPassword {
+		// Pin localhost to a literal loopback address before binding the listener.
+		if host, port, err := net.SplitHostPort(listen); err == nil && host == "localhost" {
+			listen = net.JoinHostPort("127.0.0.1", port)
+		}
+		loginToken = ""
+	} else if loginToken == "" {
 		return Config{}, fmt.Errorf("AO_WEB_LOGIN_TOKEN is required")
 	}
 
@@ -104,6 +113,7 @@ func LoadConfigFromEnv() (Config, error) {
 		AOBaseURL:                aoURL,
 		PublicURL:                publicURL,
 		LoginToken:               loginToken,
+		NoPassword:               noPassword,
 		SessionSecret:            secret,
 		SessionTTL:               ttl,
 		CookieSecure:             cookieSecure,
@@ -117,10 +127,27 @@ func LoadConfigFromEnv() (Config, error) {
 		EnableAccountManagement:  os.Getenv("AO_WEB_ENABLE_ACCOUNT_MANAGEMENT") == "1",
 		EnableSCMNetwork:         os.Getenv("AO_WEB_ENABLE_SCM_NETWORK") == "1",
 	}
+	if err := cfg.validateNoPassword(); err != nil {
+		return Config{}, err
+	}
 	if err := cfg.normalizeRoleDefaults(); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+func (cfg Config) validateNoPassword() error {
+	if !cfg.NoPassword {
+		return nil
+	}
+	if cfg.PublicURL != nil {
+		return fmt.Errorf("AO_WEB_NO_PASSWORD cannot be combined with AO_WEB_PUBLIC_URL")
+	}
+	host, port, err := net.SplitHostPort(cfg.ListenAddr)
+	if err != nil || !validPort(port) || (host != "127.0.0.1" && host != "::1") {
+		return fmt.Errorf("AO_WEB_NO_PASSWORD requires a loopback listener on 127.0.0.1, localhost or [::1]")
+	}
+	return nil
 }
 
 func readRoleDefaults(role string) RoleDefaults {

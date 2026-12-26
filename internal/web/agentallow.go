@@ -292,7 +292,7 @@ func isAgentPolicyPath(method, p string) bool {
 	if method == "POST" && (p == "/api/v1/projects" || p == "/api/v1/sessions" || p == "/api/v1/orchestrators" || p == "/api/v1/orchestrators/delegate" || p == "/api/v1/agents/readiness/ensure" || p == "/api/v1/automations") {
 		return true
 	}
-	if method == "PUT" && isExactProjectItemPath(p) {
+	if method == "PUT" && (isExactProjectItemPath(p) || p == "/api/v1/settings/standalone-default" || (strings.HasPrefix(p, "/api/v1/task-preparations/") && strings.HasSuffix(p, "/agent"))) {
 		return true
 	}
 	if method == "PATCH" && isAutomationItemPath(p) {
@@ -300,6 +300,9 @@ func isAgentPolicyPath(method, p string) bool {
 	}
 	if method == "POST" {
 		if tail, ok := sessionPathTail(p); ok {
+			if len(tail) == 2 && tail[0] == "conversation" && tail[1] == "switch-and-continue" {
+				return true
+			}
 			if len(tail) == 1 && tail[0] == "provider-switch" {
 				return true
 			}

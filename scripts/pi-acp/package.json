@@ -1,0 +1,7 @@
+{
+  "name": "ao-web-pi-adapter",
+  "private": true,
+  "dependencies": {
+    "@victor-software-house/pi-acp": "0.17.1"
+  }
+}

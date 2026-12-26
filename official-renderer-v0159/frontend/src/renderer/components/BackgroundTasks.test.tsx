@@ -1,9 +1,16 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceSession } from "../types/workspace";
 import type { BackgroundTask, BackgroundTaskReading } from "../hooks/useBackgroundTasks";
-import { BackgroundTasksBadge, ComposerBackgroundTasks, SessionBackgroundTasks, formatElapsed } from "./BackgroundTasks";
+import { BackgroundTasksBadge, ComposerBackgroundTasks, SessionBackgroundTasks, formatElapsed, resetStopsInFlightForTest } from "./BackgroundTasks";
+import { CloudBackgroundTasks } from "./chat/CloudBackgroundTasks";
+import type { CloudCpClient } from "../lib/cloud-cp/client";
+import { CloudCpError } from "../lib/cloud-cp/errors";
+import type { CloudCpBackgroundTask, CloudCpSessionLive } from "../lib/cloud-cp/types";
+import { failedTaskKey, useUiStore } from "../stores/ui-store";
 
 const { queryMock, mutateMock } = vi.hoisted(() => ({ queryMock: vi.fn(), mutateMock: vi.fn() }));
 vi.mock("../hooks/useBackgroundTasks", () => ({
@@ -23,6 +30,7 @@ const reading = readingOf([shell("shell", "Dev server")]);
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	resetStopsInFlightForTest();
 	mutateMock.mockResolvedValue(undefined);
 	queryMock.mockReturnValue({ data: reading, isError: false });
 });
@@ -149,8 +157,14 @@ describe("composer tab", () => {
 		const { container, rerender } = render(<SessionBackgroundTasks session={session} />);
 		expect(container).toBeEmptyDOMElement();
 		queryMock.mockReturnValue({ data: reading });
-		rerender(<SessionBackgroundTasks session={{ ...session, hostId: "another-host" }} />);
+		rerender(<SessionBackgroundTasks session={{ ...session, cloud: { orgId: "org" } as WorkspaceSession["cloud"] }} />);
 		expect(container).toBeEmptyDOMElement();
+	});
+
+	it("reads a remote chat's tasks from its own host", () => {
+		render(<SessionBackgroundTasks session={session} hostId="another-host" />);
+		expect(queryMock).toHaveBeenLastCalledWith(session.id, true, false, "another-host");
+		expect(screen.getByText("Dev server")).toBeVisible();
 	});
 
 	it("folds several tasks into a count and opens them as rows", async () => {
@@ -211,6 +225,45 @@ describe("composer tab", () => {
 		expect(screen.getByRole("status")).toHaveTextContent("Couldn't stop");
 		expect(screen.getByRole("button", { name: "Stop Server" })).toBeEnabled();
 		expect(screen.getByRole("button", { name: "Stop Watcher" })).toBeDisabled();
+	});
+
+	it("disables every control for a task while one of them stops it, even after that control leaves", async () => {
+		let rejectStop!: (error: Error) => void;
+		mutateMock.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => { rejectStop = reject; }));
+		const detail = render(<ComposerBackgroundTasks sessionId="s" reading={reading} />);
+		const composer = render(<ComposerBackgroundTasks sessionId="s" reading={reading} />);
+		await userEvent.click(within(detail.container).getByRole("button", { name: "Stop Dev server" }));
+		const composerStop = () => within(composer.container).getByRole("button", { name: "Stop Dev server" });
+		expect(composerStop()).toBeDisabled();
+		// Leaving the task's detail mid-request keeps the stop in flight.
+		detail.unmount();
+		expect(composerStop()).toBeDisabled();
+		await userEvent.click(composerStop());
+		expect(mutateMock).toHaveBeenCalledTimes(1);
+		// The pending request still settles its own stop.
+		await act(async () => { rejectStop(new Error("stop failed")); });
+		expect(composerStop()).toBeEnabled();
+	});
+
+	it("leaves out a failure once its tab has shown it, until the task fails again", () => {
+		const failed = shell("build", "npm run build", { state: "failed", runId: "r1", endedAt: ago(1_000) });
+		const seen = [failedTaskKey(failed)];
+		const { rerender } = render(<ComposerBackgroundTasks sessionId="s" reading={readingOf([shell("shell", "Dev server"), failed])} seenFailures={seen} />);
+		expect(screen.getByText("Dev server")).toBeVisible();
+		expect(screen.queryByText("Building")).toBeNull();
+		expect(screen.queryByText(/failed/)).toBeNull();
+		rerender(<ComposerBackgroundTasks sessionId="s" reading={readingOf([shell("shell", "Dev server"), { ...failed, runId: "r2" }])} seenFailures={seen} />);
+		expect(screen.getByRole("button", { name: /1 running.*1 failed/ })).toBeVisible();
+	});
+
+	it("reads the failures already shown from the session's side panel", () => {
+		const failed = shell("build", "npm run build", { state: "failed", endedAt: ago(1_000) });
+		queryMock.mockReturnValue({ data: readingOf([failed]), isError: false });
+		useUiStore.setState({ inspectorSessions: { s: { isOpen: true, view: "task", seenFailedTasks: [failedTaskKey(failed)] } } });
+		try {
+			const { container } = render(<SessionBackgroundTasks session={session} />);
+			expect(container).toBeEmptyDOMElement();
+		} finally { useUiStore.setState({ inspectorSessions: {} }); }
 	});
 
 	it("gives the square back when the task outlives its stop", async () => {
@@ -302,7 +355,6 @@ it("does not move disclosure focus when a poll refreshes expanded rows", async (
 	expect(toggle).toHaveFocus();
 });
 
-
 it.each([false, true])("does not restore stale task focus after a transcript click (stopping=%s)", async (stopping) => {
 	const renderTasks = (tasks: BackgroundTask[]) => <div>
 		<p data-testid="transcript">Select this transcript text</p>
@@ -355,7 +407,6 @@ it("does not restore task focus after leaving the window", () => {
 	expect(document.body).toHaveFocus();
 });
 
-
 it("relinquishes task focus on a null-target blur while the control is mounted", () => {
 	const renderTasks = (tasks: BackgroundTask[]) => <div>
 		<ComposerBackgroundTasks sessionId="s" reading={readingOf(tasks)} />
@@ -367,4 +418,115 @@ it("relinquishes task focus on a null-target blur while the control is mounted",
 	stop.blur();
 	view.rerender(renderTasks([]));
 	expect(document.body).toHaveFocus();
+});
+
+describe("opening a task in the side panel", () => {
+	it("opens a row from its name or time, while the stop square only stops", async () => {
+		const onOpenTask = vi.fn();
+		const tasks = [shell("dev", "Start the renderer dev server"), shell("lint", "Run the Go linter", { state: "failed", endedAt: ago(60_000) })];
+		render(<ComposerBackgroundTasks sessionId="s" reading={readingOf(tasks)} onOpenTask={onOpenTask} />);
+		await userEvent.click(screen.getByRole("button", { name: /1 running/ }));
+		await userEvent.click(screen.getByRole("button", { name: /^Start the renderer dev server/ }));
+		expect(onOpenTask).toHaveBeenLastCalledWith(expect.objectContaining({ id: "dev" }));
+		await userEvent.click(screen.getByRole("button", { name: /^Run the Go linter/ }));
+		expect(onOpenTask).toHaveBeenLastCalledWith(expect.objectContaining({ id: "lint" }));
+		await userEvent.click(screen.getByRole("button", { name: "Stop Start the renderer dev server" }));
+		expect(onOpenTask).toHaveBeenCalledTimes(2);
+		expect(mutateMock).toHaveBeenCalledWith("dev");
+	});
+
+	it("opens a single task from its name, and nothing is clickable without a side panel", async () => {
+		const onOpenTask = vi.fn();
+		const { rerender } = render(<ComposerBackgroundTasks sessionId="s" reading={reading} onOpenTask={onOpenTask} />);
+		await userEvent.click(screen.getByRole("button", { name: /^Dev server/ }));
+		expect(onOpenTask).toHaveBeenCalledWith(expect.objectContaining({ id: "shell" }));
+		rerender(<ComposerBackgroundTasks sessionId="s" reading={reading} />);
+		expect(screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Stop Dev server"]);
+	});
+});
+
+it("floats the above-composer stack without taking flow space when docked, with opaque task and band fills", () => {
+	const css = readFileSync(resolve(process.cwd(), "src/renderer/styles.css"), "utf8");
+	const stackRule = css.match(/\[data-composer-placement="dock"\]\s+\.chat-composer-floating-stack\s*\{([^}]*)\}/)?.[1] ?? "";
+	expect(stackRule).toMatch(/position:\s*absolute;/);
+	expect(stackRule).toMatch(/bottom:\s*100%;/);
+	expect(stackRule).toMatch(/pointer-events:\s*none;/);
+
+	const taskRule = css.match(/\.chat-composer-tasks\s*\{([^}]*)\}/)?.[1] ?? "";
+	expect(taskRule).toMatch(/var\(--solid-bg-primary,\s*var\(--color-bg-primary\)\)/);
+
+	const bandRule = css.match(/\.chat-composer-band-tray\s*\{([^}]*)\}/)?.[1] ?? "";
+	expect(bandRule).toMatch(/var\(--solid-bg-primary,\s*var\(--color-bg-primary\)\)/);
+});
+
+describe("a Cloud chat", () => {
+	const stopBackgroundTask = vi.fn();
+	const client = { stopBackgroundTask } as unknown as CloudCpClient;
+	const cloudTask = (id: string, description: string, extra: Partial<CloudCpBackgroundTask> = {}): CloudCpBackgroundTask => ({
+		id, kind: "shell", state: "running", description, startedAt: ago(12 * 60_000), stoppable: true, ...extra,
+	});
+	const bar = (backgroundTasks?: CloudCpBackgroundTask[]) => (
+		<CloudBackgroundTasks client={client} orgId="org" sessionId="s" live={{ type: "session.live", backgroundTasks } as CloudCpSessionLive} />
+	);
+	beforeEach(() => { stopBackgroundTask.mockResolvedValue({ ok: true }); });
+
+	it("draws what the local chat draws for the same tasks", async () => {
+		const tasks = [cloudTask("a", "npm run dev"), cloudTask("b", "Watcher", { state: "failed", endedAt: ago(11 * 60_000), stoppable: false })];
+		const local = render(<ComposerBackgroundTasks sessionId="s" reading={readingOf(tasks)} />);
+		const cloud = render(bar(tasks));
+		const markup = (container: HTMLElement) => container.innerHTML.replace(/aria-controls="[^"]*"| id="[^"]*"/g, "");
+		expect(markup(cloud.container)).toBe(markup(local.container));
+		for (const { container } of [local, cloud]) await userEvent.click(within(container).getByRole("button", { name: /1 running/ }));
+		expect(markup(cloud.container)).toBe(markup(local.container));
+		expect(within(cloud.container).getAllByRole("listitem")).toHaveLength(2);
+	});
+
+	it("shows nothing without tasks or from a server that reports none, and goes when they end", () => {
+		const { container, rerender } = render(bar());
+		expect(container).toBeEmptyDOMElement();
+		rerender(<CloudBackgroundTasks client={client} orgId="org" sessionId="s" />);
+		expect(container).toBeEmptyDOMElement();
+		rerender(bar([cloudTask("a", "Watcher")]));
+		expect(screen.getByText("Watcher")).toBeVisible();
+		rerender(bar());
+		expect(container).toBeEmptyDOMElement();
+	});
+
+	it("stops through the control plane, never the local daemon", async () => {
+		render(bar([cloudTask("a", "Watcher")]));
+		await userEvent.click(screen.getByRole("button", { name: "Stop Watcher" }));
+		expect(stopBackgroundTask).toHaveBeenCalledExactlyOnceWith("org", "s", "a");
+		expect(mutateMock).not.toHaveBeenCalled();
+		expect(screen.getByRole("button", { name: "Stop Watcher" })).toBeDisabled();
+	});
+
+	it("says a stop failed, except for a task that already ended", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+		const settle = () => act(() => vi.advanceTimersByTimeAsync(2_000));
+		try {
+			const conflict = new CloudCpError("not stoppable", { status: 409 });
+			stopBackgroundTask.mockRejectedValueOnce(conflict).mockRejectedValueOnce(conflict).mockRejectedValueOnce(new CloudCpError("down", { status: 504 }));
+			const { rerender } = render(bar([cloudTask("a", "Watcher"), cloudTask("b", "Server")]));
+			await user.click(screen.getByRole("button", { name: /2 running/ }));
+			await user.click(screen.getByRole("button", { name: "Stop Watcher" }));
+			rerender(bar([cloudTask("b", "Server")]));
+			await settle();
+			expect(screen.queryByText("Couldn't stop")).toBeNull();
+			await user.click(screen.getByRole("button", { name: "Stop Server" }));
+			expect(screen.queryByText("Couldn't stop")).toBeNull();
+			await settle();
+			expect(screen.getByText("Couldn't stop")).toBeVisible();
+			expect(screen.getByRole("button", { name: "Stop Server" })).toBeEnabled();
+			rerender(bar([cloudTask("c", "Tunnel")]));
+			await user.click(screen.getByRole("button", { name: "Stop Tunnel" }));
+			expect(screen.getByText("Couldn't stop")).toBeVisible();
+		} finally { vi.useRealTimers(); }
+	});
+
+	it("offers no stop to someone who may not stop it", () => {
+		render(bar([cloudTask("a", "Watcher", { stoppable: false })]));
+		expect(screen.getByText("Watcher")).toBeVisible();
+		expect(screen.queryByRole("button")).toBeNull();
+	});
 });

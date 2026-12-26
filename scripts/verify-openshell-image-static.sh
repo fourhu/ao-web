@@ -5,7 +5,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 pass() { echo "PASS: $*"; }
 
 cd "$ROOT"
-for f in Dockerfile .dockerignore deploy/openshell/entrypoint.sh deploy/openshell/versions.lock deploy/openshell/provider-azure-devops.example.yaml deploy/openshell/README.md scripts/extract-ao-linux-daemon.sh scripts/run-daemon.sh scripts/refuse-mobile-pairings.py deploy/openshell/licenses/AO-LICENSE deploy/openshell/licenses/AO-WEB-LICENSE deploy/openshell/licenses/Pi-LICENSE deploy/openshell/licenses/OpenCode-LICENSE deploy/openshell/licenses/ADO-MCP-LICENSE.md deploy/openshell/licenses/NOTICE deploy/openshell/GO-TOOLCHAIN.md; do
+for f in Dockerfile .dockerignore deploy/openshell/entrypoint.sh deploy/openshell/versions.lock deploy/openshell/provider-azure-devops.example.yaml deploy/openshell/README.md scripts/extract-ao-linux-daemon.sh scripts/build-synced-daemon.sh scripts/pi-acp/package-lock.json scripts/run-daemon.sh scripts/refuse-mobile-pairings.py deploy/openshell/licenses/AO-LICENSE deploy/openshell/licenses/AO-WEB-LICENSE deploy/openshell/licenses/Pi-LICENSE deploy/openshell/licenses/OpenCode-LICENSE deploy/openshell/licenses/ADO-MCP-LICENSE.md deploy/openshell/licenses/NOTICE deploy/openshell/GO-TOOLCHAIN.md; do
   [[ -f "$f" ]] || fail "missing $f"
 done
 pass "required files exist"
@@ -46,9 +46,11 @@ pass "pins and ports"
 
 grep -q 'golang:1.26.11-bookworm' Dockerfile || fail "GO_IMAGE must be golang:1.26.11-bookworm"
 grep -q 'GO_IMAGE=golang:1.26.11-bookworm' deploy/openshell/versions.lock || fail "versions.lock GO_IMAGE"
-if grep -q 'golang:1.27' Dockerfile deploy/openshell/versions.lock; then
-  fail "Go 1.27 image pin leaked after GH-01 coordination"
-fi
+grep -Fq 'FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS gobuild' Dockerfile || fail "Web must use GO_IMAGE"
+grep -Fq 'ARG GO_IMAGE=golang:1.26.11-bookworm' Dockerfile || fail "Web build pin"
+grep -Fq 'FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm AS daemon' Dockerfile || fail "AO requires Go 1.27.5"
+grep -Fq 'COPY --from=daemon /out-ao /opt/ao/resources/daemon/ao' Dockerfile || fail "runtime must use paired daemon"
+grep -Fq 'COPY official-renderer-v0159/backend ' Dockerfile || fail "missing renderer artifact helper"
 pass "go toolchain pin"
 
 if grep -q 'AO_WEB_LISTEN=127.0.0.1:8080' Dockerfile; then

@@ -23,7 +23,8 @@ Do not paste live `AO_WEB_LOGIN_TOKEN` values, session cookies, or ADO PATs.
 `ao-web` is a local BFF, not a multi-tenant SaaS.
 
 - Default listen address is `127.0.0.1:8080`.
-- Login is a shared token (`AO_WEB_LOGIN_TOKEN`), then an HMAC session cookie.
+- By default, login uses a shared token (`AO_WEB_LOGIN_TOKEN`), then an HMAC session cookie.
+- The explicit `--no-password` launcher flag or `AO_WEB_NO_PASSWORD=1` grants local users and processes access without a cookie. This requires a loopback listener and a loopback socket peer and rejects a configured public origin. Use it only on a trusted single-user host. A proxy or tunnel can make external traffic appear local, so never forward this listener.
 - Host and Origin are checked before cookie login, logout, `/mux`, and unsafe methods.
 - Browser `Cookie`, `Authorization`, `Origin`, and `Referer` are stripped before the request is forwarded to the AO daemon.
 - API forwarding is an allowlist. `computer-use` and `approvals` routes are rejected.

@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# OpenShell linux/amd64 image for ao-web + official AO v0.15.9 headless daemon.
+# OpenShell linux/amd64 image for ao-web + headless AO pinned to the renderer revision.
 # docker build/run is expected NOT RUN on the current host (no Docker engine).
 # Target: linux/amd64. Do not copy Electron.
 #
@@ -17,6 +17,7 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 COPY official-renderer-v0159/frontend/package.json official-renderer-v0159/frontend/package-lock.json official-renderer-v0159/frontend/
 COPY official-renderer-v0159/packages official-renderer-v0159/packages
+COPY official-renderer-v0159/backend official-renderer-v0159/backend
 COPY official-renderer-v0159/UPSTREAM-COMMIT.txt official-renderer-v0159/UPSTREAM-COMMIT.txt
 COPY official-renderer-v0159/frontend official-renderer-v0159/frontend
 COPY scripts/build-official-frontend.sh scripts/build-official-frontend.sh
@@ -33,6 +34,16 @@ COPY internal internal
 COPY --from=frontend /src/internal/web/ui internal/web/ui
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/ao-web ./cmd/ao-web
 
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm AS daemon
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
+WORKDIR /src
+COPY official-renderer-v0159/UPSTREAM-COMMIT.txt official-renderer-v0159/
+COPY scripts/build-synced-daemon.sh scripts/
+RUN bin=$(CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} bash scripts/build-synced-daemon.sh) \
+  && cp "$bin/ao" /out-ao
+
+# Keep the checksummed distribution only for its bundled tmux.
 FROM ${DEBIAN_IMAGE} AS ao-extract
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl dpkg binutils bash \
@@ -53,6 +64,10 @@ COPY deploy/openshell/versions.lock /tmp/versions.lock
 COPY deploy/openshell/npm-tools/package.json /opt/ao-web/tools/package.json
 # Official npm registry only. Versions are pinned in package.json + versions.lock.
 RUN npm install --ignore-scripts --omit=dev
+COPY scripts/pi-acp/package*.json /opt/ao-web/adapter/
+RUN npm ci --prefix /opt/ao-web/adapter --ignore-scripts --omit=dev
+COPY official-renderer-v0159/frontend/acp-runtime /opt/ao/resources/acp-runtime
+RUN npm ci --prefix /opt/ao/resources/acp-runtime --ignore-scripts --omit=dev
 # OpenCode CLI (not desktop Electron).
 RUN set -euo pipefail; \
   . /tmp/versions.lock; \
@@ -80,8 +95,9 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/* \
   && groupadd --system --gid 10001 ao \
   && useradd --system --uid 10001 --gid ao --home-dir /home/ao --create-home ao
-COPY --from=ao-extract /out/ao/daemon /opt/ao/resources/daemon
-COPY --from=ao-extract /out/ao/acp-runtime /opt/ao/resources/acp-runtime
+COPY --from=daemon /out-ao /opt/ao/resources/daemon/ao
+COPY --from=tools /opt/ao/resources/acp-runtime /opt/ao/resources/acp-runtime
+COPY --from=tools /opt/ao-web/adapter /opt/ao-web/adapter
 COPY --from=ao-extract /out/ao/tmux /opt/ao/resources/tmux
 COPY --from=gobuild /out/ao-web /usr/local/bin/ao-web
 COPY --from=tools /usr/local/bin/opencode /usr/local/bin/opencode
@@ -102,6 +118,7 @@ RUN chmod 0755 /usr/local/bin/ao-web /usr/local/bin/ao-web-entrypoint /usr/local
   && ln -sf /opt/ao/resources/daemon/ao /usr/local/bin/ao \
   && ln -sf /opt/ao/resources/tmux/bin/tmux /usr/local/bin/tmux \
   && ln -sf /opt/ao-web/tools/node_modules/.bin/pi /usr/local/bin/pi \
+  && ln -sf /opt/ao-web/adapter/node_modules/.bin/pi-acp /usr/local/bin/pi-acp \
   && ln -sf /opt/ao-web/tools/node_modules/.bin/mcp-server-azuredevops /usr/local/bin/mcp-server-azuredevops \
   && mkdir -p /var/lib/ao /home/ao/.pi/agent /home/ao/.config/opencode \
   && chown -R ao:ao /var/lib/ao /home/ao /opt/ao /opt/ao-web \

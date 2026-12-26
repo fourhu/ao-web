@@ -1,6 +1,6 @@
 # ao-web
 
-Local browser front for [Agent Orchestrator](https://github.com/OrchestratorInc/agent-orchestrator). A small Go process sits in front of a running AO daemon, serves the official v0.15.9 renderer, and handles login, Host/Origin checks, and `/mux` proxying.
+Local browser front for [Agent Orchestrator](https://github.com/OrchestratorInc/agent-orchestrator). A small Go process sits in front of a running AO daemon, serves the Web build of the AO renderer, and handles login, Host/Origin checks, and `/mux` proxying.
 
 This is not the desktop app. Electron, tray, updater, and native computer-use stay in AO.
 
@@ -8,40 +8,62 @@ This is not the desktop app. Electron, tray, updater, and native computer-use st
 
 Public source snapshot. No tagged release yet. Bind to loopback unless you have a reason not to.
 
-The served UI is the official AO v0.15.9 renderer: `official-renderer-v0159/` built by `scripts/build-official-frontend.sh` into `internal/web/ui`. The leftover `frontend/` tree is not what the BFF embeds.
+The Web build and paired daemon use [AO main 8b23dfa678](https://github.com/OrchestratorInc/agent-orchestrator/commit/8b23dfa678f9b2d75a950aee1cc8bea90c1548ab), which includes changes beyond the v0.16.2 release. The historical directory `official-renderer-v0159/` holds the active sources. `scripts/build-official-frontend.sh` rebuilds `internal/web/ui`. See the [sync notes](docs/upstream-web-sync-2026-12-26.md) for message delivery, V2 and Pi Chat.
 
 Container image notes: [`deploy/openshell/README.md`](deploy/openshell/README.md). Local docker build/run is **NOT RUN** until a linux/amd64 Docker engine is available. CI defines `docker build --platform linux/amd64 -t ao-web:ci .` with no push, no registry login, and no GHCR/Release. That job is a workflow definition, not a completed local run. Do not treat code review PASS as a usable image.
 
 ## Requirements
 
-- Go 1.26 (see `docs/GO-VERSION.md`; language floor is 1.22 `http.FileServerFS`)
-- The AO daemon executable on `PATH` (default daemon endpoint `http://127.0.0.1:3001`)
-- Node 22+ to rebuild the official renderer
+- Go 1.27.5 for the paired daemon, Go 1.26+ for the Web server alone
+- Git, Python 3, Node 22+, npm and the local agent CLI you intend to use
+- Bun for Pi Chat
 
 ## Run
 
-Start AO and the Web server in a single terminal:
+Start the matching daemon and Web server together. The first run builds the pinned source from `AO_UPSTREAM_DIR` (default `../../OrchestratorInc/agent-orchestrator` relative to this checkout) or fetches the commit from GitHub, and installs the pinned Pi adapter locally. It leaves global executables unchanged.
+
+**Data migration** — the daemon updates the SQLite database in `AO_DATA_DIR` on startup. Back up your stopped daemon’s data before upgrading. To try the new version with separate state, run
 
 ```bash
-bash scripts/run-daemon.sh --foreground
+AO_DATA_DIR="$HOME/.ao/web-preview" bash scripts/run-synced.sh --foreground --no-password --agent codex --web-port 8090
+```
+
+For the usual data directory and password login, run
+
+```bash
+bash scripts/run-synced.sh --foreground
 ```
 
 The script prompts for a Web login token unless `AO_WEB_LOGIN_TOKEN` is already set. Open http://127.0.0.1:8080 and use that token. Press Ctrl+C to stop both services it started.
 
+### Local startup without a Web password
+
+On a trusted, single-user machine, skip the Web login prompt and open the renderer directly at http://127.0.0.1:8090.
+
+```bash
+bash scripts/run-synced.sh --foreground --no-password --agent codex --web-port 8090
+```
+
+Add `--reuse-existing` to attach to a running daemon. For a separately launched Web process, use `AO_WEB_NO_PASSWORD=1 go run ./cmd/ao-web`. The explicit opt-in ignores any login token and issues no Web session cookie. Omit the flag and unset `AO_WEB_NO_PASSWORD` to restore normal login on the next start.
+
+**Any local process or user can access the Web API in this mode.** Use only a loopback listener (`127.0.0.1`, `localhost` pinned to IPv4, or `[::1]`) and leave `AO_WEB_PUBLIC_URL` unset. Do not expose the listener through a proxy, tunnel, or port forward. Host, Origin, route and agent approval checks still apply.
+
+### Reuse an existing daemon
+
 If AO is already running after a reboot, explicitly attach Web to that daemon:
 
 ```bash
-bash scripts/run-daemon.sh --foreground --reuse-existing
+bash scripts/run-synced.sh --foreground --reuse-existing
 ```
 
 `bash scripts/run-daemon.sh serve --foreground --reuse-existing` is equivalent. The launcher requires a ready daemon with a live PID and the same canonical `AO_DATA_DIR`. It reads the port and PID from `ao status --json`, then checks the daemon's own loopback `/readyz` identity, PID and working directory before and after building Web. If you set `AO_PORT` or `--port`, it must match the running daemon. Ctrl+C stops Web only; it never stops or restarts the reused AO daemon. If AO is stopped or stale, this flag starts both processes as usual. A mismatched, unhealthy, or unverified daemon is rejected; an older daemon without these identity fields must be started separately.
 
-The launcher's privacy, Cloud, telemetry, and harness environment settings apply only when it starts AO. They cannot change an existing daemon; inspect that daemon's own startup settings before reuse. `--pi-approve` (or `AO_WEB_PI_AUTO_APPROVE=1`) is rejected when attaching because it requires daemon startup. Agent, role, and permission defaults supplied here still configure Web only when attaching. Web login, Origin checks, and mobile pairing checks remain active. Use a local AO daemon; the launcher does not attach to remote URLs.
+The launcher's privacy, Cloud, telemetry, and harness environment settings apply only when it starts AO. They cannot change an existing daemon; inspect that daemon's own startup settings before reuse. `--pi-approve` (or `AO_WEB_PI_AUTO_APPROVE=1`) is rejected when attaching because it requires daemon startup. Agent, role, and permission defaults supplied here still configure Web only when attaching. Web login remains enabled by default. Origin checks and mobile pairing checks remain active in both modes. Use a local AO daemon; the launcher does not attach to remote URLs.
 
 To select different ports, run:
 
 ```bash
-bash scripts/run-daemon.sh --foreground --port 3002 --web-port 8090
+bash scripts/run-synced.sh --foreground --port 3002 --web-port 8090
 ```
 
 `--port` sets the AO daemon port. `--web-port` sets the Web port, and the launcher automatically connects Web to the selected daemon. You can also set `AO_PORT` and `AO_WEB_LISTEN` in the environment, including the listen address for Web. The launcher disables usage analytics, error reporting and the AO Cloud control plane.
@@ -49,7 +71,7 @@ bash scripts/run-daemon.sh --foreground --port 3002 --web-port 8090
 Select the default agent at startup without rebuilding the frontend:
 
 ```bash
-bash scripts/run-daemon.sh --foreground --agent codex --web-port 8090
+bash scripts/run-synced.sh --foreground --agent codex --web-port 8090
 ```
 
 `--agent` accepts `pi` (default), `codex`, and `opencode`. It configures the daemon and the Web defaults for new projects and standalone sessions. Existing projects retain their configured agents, and the Web agent picker still offers the supported alternatives. Install and authenticate the chosen CLI locally before launching sessions. When starting the services separately, pass the same `AO_WEB_DEFAULT_AGENT` environment variable to both the launcher and Web process (or set `AO_AGENT`).
@@ -57,7 +79,7 @@ bash scripts/run-daemon.sh --foreground --agent codex --web-port 8090
 Set reusable defaults for all three project roles:
 
 ```bash
-bash scripts/run-daemon.sh --foreground --agent codex \
+bash scripts/run-synced.sh --foreground --agent codex \
   --orchestrator-agent codex --orchestrator-model gpt-5.4 --orchestrator-effort high \
   --worker-agent codex --worker-model gpt-5.4 --worker-effort medium \
   --reviewer-agent codex --reviewer-model gpt-5.4 --reviewer-effort high
@@ -70,9 +92,9 @@ Add standing instructions to new projects with `--orchestrator-rules "Prefer the
 Choose the default permission mode for new Codex sessions created through Web:
 
 ```bash
-bash scripts/run-daemon.sh --foreground --agent codex --approve-for-me
-bash scripts/run-daemon.sh --foreground --agent codex --ask-for-approval
-bash scripts/run-daemon.sh --foreground --agent codex --full-access
+bash scripts/run-synced.sh --foreground --agent codex --approve-for-me
+bash scripts/run-synced.sh --foreground --agent codex --ask-for-approval
+bash scripts/run-synced.sh --foreground --agent codex --full-access
 ```
 
 `--approve-for-me` uses Codex's automatic approval reviewer within the workspace-write sandbox; potentially unsafe requests may still ask for confirmation. `--ask-for-approval` uses the workspace-write sandbox with user approval, and `--full-access` permits unrestricted filesystem and network access without approval prompts. These are mutually exclusive startup defaults for new Codex sessions. An explicit per-session permission choice takes precedence. When Web runs separately, use `AO_WEB_CODEX_APPROVAL_MODE=auto`, `accept-edits`, or `default`.
@@ -80,7 +102,7 @@ bash scripts/run-daemon.sh --foreground --agent codex --full-access
 For Pi versions supporting the `project_trust` extension event (tested with Pi 1.10.0), opt in to automatic project trust for AO sessions:
 
 ```bash
-bash scripts/run-daemon.sh --foreground --pi-approve
+bash scripts/run-synced.sh --foreground --pi-approve
 ```
 
 The option also works with `serve`. The launcher installs a small extension into the Pi agent directory (`PI_CODING_AGENT_DIR`, default `~/.pi/agent`). It approves project-local resources, including extensions and MCP configuration, during Pi sessions with both the launcher opt-in and AO session ID present. Trust applies for that Pi process; ordinary Pi launches retain their configured trust behavior. Projects that select a separate Pi agent directory need the extension in that directory as well. To opt in using environment configuration, set `AO_WEB_PI_AUTO_APPROVE=1`.
@@ -97,7 +119,9 @@ The local folder picker browses the daemon's filesystem. Container deployments c
 
 The Web interface hides AO Cloud, mobile pairing, remote hosts, Electron-only browser and computer-use settings, and desktop updates. Usage analytics, error reporting, diagnostic uploads and automatic external link previews are disabled. The Web proxy also denies Cloud credential, mobile and skill-bundle routes. The launcher disables harness update checks and removes AO Cloud service keys from the daemon environment. Web login secrets are supplied only to the Web process. Agent chat uses the model provider you configure.
 
-The embedded renderer remains pinned to v0.15.9. Local project imports, REST requests and terminal mux connections have also been exercised against AO v0.16.0. AO v0.16.0 and v0.16.1 removed the old Cues endpoints, so the Web interface hides Cues.
+The lower-level `scripts/run-daemon.sh` uses the AO on PATH. Reusing an older daemon leaves its API and scheduling in place. Use `run-synced.sh` without `--reuse-existing` for the synced features. Switch V1/V2 under Settings → General → Advanced. The Web exposes the switch whenever the daemon supports it.
+
+Pi works for standalone Chat and workers with `@victor-software-house/pi-acp@0.17.1` and `bypass-permissions` only. Pi can execute tools without requesting approval. It cannot enforce the V2 orchestrator’s restriction on file edits. Use Codex as the orchestrator and select Pi for its workers. `--pi-approve` concerns project trust and does not supply an approval channel.
 
 `.env.example` lists the variables. The process does not load `.env` itself; export them in the shell.
 
@@ -120,7 +144,8 @@ The embedded renderer remains pinned to v0.15.9. Local project imports, REST req
 | `AO_WEB_REVIEWER_EFFORT` | unset | Initial reviewer reasoning effort for new projects. |
 | `AO_WEB_CODEX_APPROVAL_MODE` | unset | New Codex session permission default. Values `auto` (Approve for me), `accept-edits` (Ask for approval), and `default` (Full access). |
 | `AO_WEB_PUBLIC_URL` | empty | Public origin used for Host/Origin checks when you are not on loopback. |
-| `AO_WEB_LOGIN_TOKEN` | required | Shared login secret. Not an AO account token. |
+| `AO_WEB_NO_PASSWORD` | unset | Set `1` to skip Web login on loopback only. Equivalent to the launcher flag `--no-password`. |
+| `AO_WEB_LOGIN_TOKEN` | required unless passwordless | Shared login secret. Not an AO account token. |
 | `AO_WEB_SESSION_SECRET` | random each start | base64, at least 32 bytes after decode. Unset means restart drops cookies. |
 | `AO_WEB_SESSION_TTL` | `12h` | Session cookie lifetime. |
 | `AO_WEB_COOKIE_SECURE` | unset | Set `1` for `Secure` cookies (https). |
@@ -147,7 +172,7 @@ Web agent pickers offer `pi,codex,opencode`. Override with `VITE_AO_WEB_VISIBLE_
 
 ## License
 
-Original ao-web code is Apache License 2.0. The official renderer at tag v0.15.9 (`b9504148a7f87ec8e3f1ba7284870dfe63bfe406`) has an Apache-2.0 LICENSE file; its `frontend/package.json` and `product-ui` declare MIT. Details: [NOTICE](NOTICE), [docs/UPSTREAM-ATTRIBUTION.md](docs/UPSTREAM-ATTRIBUTION.md), [docs/LICENSE-AUDIT.md](docs/LICENSE-AUDIT.md).
+Original ao-web code is Apache License 2.0. The official renderer at `8b23dfa678f9b2d75a950aee1cc8bea90c1548ab` has an Apache-2.0 LICENSE file; its `frontend/package.json` and `product-ui` declare MIT. Details: [NOTICE](NOTICE), [docs/UPSTREAM-ATTRIBUTION.md](docs/UPSTREAM-ATTRIBUTION.md), [docs/LICENSE-AUDIT.md](docs/LICENSE-AUDIT.md).
 
 ## Security
 

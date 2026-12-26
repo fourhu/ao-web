@@ -1,0 +1,1 @@
+var e={"account-management":`ao-web-enable-account-management`,"scm-network":`ao-web-enable-scm-network`};function t(t,n){return n.querySelector(`meta[name="${e[t]}"]`)?.getAttribute(`content`)===`true`}function n(e,n=document){return t(e,n)}export{n as t};

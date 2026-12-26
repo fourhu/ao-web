@@ -12,10 +12,13 @@ export AO_SENTRY_DSN=
 export AO_HARNESS_UPDATE_CHECKS=off
 # AO Cloud service keys are not needed by the local daemon or its agents.
 unset AO_API_KEY
+# Pass the login override only to the Web process.
+web_no_password="${AO_WEB_NO_PASSWORD:-0}"
+unset AO_WEB_NO_PASSWORD
 
 usage() {
   cat <<'EOF'
-Usage: bash scripts/run-daemon.sh --foreground [--reuse-existing] [--port PORT] [--web-port PORT] [--agent AGENT] [--pi-approve]
+Usage: bash scripts/run-daemon.sh --foreground [--reuse-existing] [--no-password] [--port PORT] [--web-port PORT] [--agent AGENT] [--pi-approve]
        [--approve-for-me | --ask-for-approval | --full-access]
        [--orchestrator-agent AGENT] [--orchestrator-model MODEL] [--orchestrator-effort EFFORT]
        [--orchestrator-rules TEXT]
@@ -24,6 +27,7 @@ Usage: bash scripts/run-daemon.sh --foreground [--reuse-existing] [--port PORT] 
        bash scripts/run-daemon.sh serve [--agent AGENT] [--pi-approve] [AO serve options]
 
 --foreground starts AO and ao-web together. Ctrl+C stops both owned processes.
+--no-password skips Web login on loopback only (AO_WEB_NO_PASSWORD=1).
 --reuse-existing attaches Web to a ready AO daemon for the same data directory.
   Ctrl+C then stops Web only. If AO is stopped, both processes start normally.
 --port defaults to AO_PORT or 3001.
@@ -257,6 +261,7 @@ run_foreground() {
     case "$1" in
       --foreground) ;;
       --reuse-existing) reuse_existing=1 ;;
+      --no-password) web_no_password=1 ;;
       --port) [[ $# -ge 2 ]] || die "--port requires a port."; ao_port="$2"; explicit_port="$ao_port"; shift ;;
       --port=*) ao_port="${1#*=}"; explicit_port="$ao_port" ;;
       --web-port) [[ $# -ge 2 ]] && valid_port "$2" || die "--web-port requires a valid port."; web_port="$2"; shift ;;
@@ -306,12 +311,22 @@ run_foreground() {
     export AO_WEB_LISTEN="${AO_WEB_LISTEN%:*}:$web_port"
   fi
 
-  if [[ -z "${AO_WEB_LOGIN_TOKEN:-}" && -t 0 ]]; then
-    read -rs -p "Web login token: " AO_WEB_LOGIN_TOKEN
-    printf '\n' >&2
+  if [[ "$web_no_password" == 1 ]]; then
+    [[ -z "${AO_WEB_PUBLIC_URL:-}" ]] || die "--no-password cannot be combined with AO_WEB_PUBLIC_URL."
+    case "${AO_WEB_LISTEN%:*}" in
+      127.0.0.1|localhost|'[::1]') ;;
+      *) die "--no-password requires a loopback listener (127.0.0.1, localhost or [::1])." ;;
+    esac
+    valid_port "${AO_WEB_LISTEN##*:}" || die "Invalid Web port."
+    unset AO_WEB_LOGIN_TOKEN
+  else
+    if [[ -z "${AO_WEB_LOGIN_TOKEN:-}" && -t 0 ]]; then
+      read -rs -p "Web login token: " AO_WEB_LOGIN_TOKEN
+      printf '\n' >&2
+    fi
+    [[ -n "${AO_WEB_LOGIN_TOKEN:-}" ]] || die "AO_WEB_LOGIN_TOKEN is required."
+    export AO_WEB_LOGIN_TOKEN
   fi
-  [[ -n "${AO_WEB_LOGIN_TOKEN:-}" ]] || die "AO_WEB_LOGIN_TOKEN is required."
-  export AO_WEB_LOGIN_TOKEN
 
   refuse_mobile_pairings
 
@@ -365,7 +380,7 @@ run_foreground() {
     wait_for_ao
   fi
 
-  "$RUN_DIR/ao-web" &
+  AO_WEB_NO_PASSWORD="$web_no_password" "$RUN_DIR/ao-web" &
   WEB_PID=$!
   if [[ -n "$existing_pid" ]]; then
     printf 'AO is ready on port %s. Starting Web on %s. Press Ctrl+C to stop Web only.\n' "$AO_PORT" "$AO_WEB_LISTEN"
@@ -403,6 +418,7 @@ if [[ "${1:-}" == serve ]]; then
   default_agent=""
   while (($#)); do
     case "$1" in
+      --no-password) die "--no-password requires --foreground." ;;
       --pi-approve) export AO_WEB_PI_AUTO_APPROVE=1 ;;
       --agent) [[ $# -ge 2 && -n "$2" ]] || die "--agent requires an agent."; default_agent="$2"; shift ;;
       --agent=*) default_agent="${1#*=}"; [[ -n "$default_agent" ]] || die "--agent requires an agent." ;;

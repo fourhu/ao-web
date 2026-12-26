@@ -1,24 +1,104 @@
 <!doctype html>
 <html lang="en">
 	<head>
-		<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; script-src &#39;self&#39; &#39;wasm-unsafe-eval&#39;; style-src &#39;self&#39; &#39;unsafe-inline&#39;; img-src &#39;self&#39; data: blob:; media-src &#39;self&#39; blob:; font-src &#39;self&#39; data:; connect-src &#39;self&#39; data: blob:; frame-src &#39;self&#39;; frame-ancestors &#39;none&#39;; form-action &#39;self&#39;; object-src &#39;none&#39;; base-uri &#39;self&#39;">
+		<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; script-src &#39;self&#39; &#39;wasm-unsafe-eval&#39; &#39;sha256-uFet04+iJ68rpmt6Qii/UjQrYW0PGrAH3u8YgLAqCCI=&#39;; style-src &#39;self&#39; &#39;unsafe-inline&#39;; img-src &#39;self&#39; data: blob:; media-src &#39;self&#39; blob:; font-src &#39;self&#39; data:; connect-src &#39;self&#39; data: blob:; frame-src &#39;self&#39;; frame-ancestors &#39;none&#39;; form-action &#39;self&#39;; object-src &#39;none&#39;; base-uri &#39;self&#39;">
 
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 		<title>Orchestrator</title>
-		<script type="module" crossorigin src="/assets/index-B3F_EWZW.js"></script>
-		<link rel="modulepreload" crossorigin href="/assets/chunk-Cyuzqnbw.js">
-		<link rel="modulepreload" crossorigin href="/assets/preload-helper-zJ_50EbN.js">
-		<link rel="modulepreload" crossorigin href="/assets/react-Bi8cP4Js.js">
-		<link rel="modulepreload" crossorigin href="/assets/telemetry-CI3qL-Eq.js">
-		<link rel="modulepreload" crossorigin href="/assets/window-translucency-BuRof9qv.js">
-		<link rel="modulepreload" crossorigin href="/assets/label-By48dRJY.js">
-		<link rel="modulepreload" crossorigin href="/assets/useCloudNotifications-Dvwuaml5.js">
-		<link rel="modulepreload" crossorigin href="/assets/useStore-djLLfSUe.js">
-		<link rel="modulepreload" crossorigin href="/assets/ClientOnly-w-5QtjAn.js">
-		<link rel="modulepreload" crossorigin href="/assets/useRouter-C0Bxfk6s.js">
-		<link rel="modulepreload" crossorigin href="/assets/redirect-D6atgXKc.js">
-		<link rel="stylesheet" crossorigin href="/assets/label-D3W2t2AE.css">
+		<style>
+			:root {
+				color-scheme: dark;
+				background: var(--background, oklch(0.210 0.002 250));
+			}
+			:root[data-theme="light"] {
+				color-scheme: light;
+				background: var(--background, oklch(0.985 0 0));
+			}
+			:root[data-window-translucent="true"],
+			:root[data-native-browser-composition="true"] {
+				background: transparent;
+			}
+		</style>
+		<script>
+			(function () {
+				var root = document.documentElement;
+				var pref = "system";
+				try {
+					var stored = localStorage.getItem("ao.theme");
+					if (stored === "light" || stored === "dark" || stored === "system") pref = stored;
+				} catch (e) {}
+				var theme = pref === "system"
+					? (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark")
+					: pref;
+				root.dataset.theme = theme;
+				root.style.colorScheme = theme;
+				try {
+					var isMac = /Mac/i.test(navigator.platform || navigator.userAgent || "");
+					if (isMac && localStorage.getItem("ao.windowTranslucency") !== "false") {
+						root.dataset.windowTranslucent = "true";
+					}
+				} catch (e) {}
+			})();
+		</script>
+		<script type="module" crossorigin src="/assets/index-Bvet3VC6.js"></script>
+		<link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-DAXXjFlN.js">
+		<link rel="modulepreload" crossorigin href="/assets/react-BUD3sqOU.js">
+		<link rel="modulepreload" crossorigin href="/assets/react-dom-DmHqBZ9-.js">
+		<link rel="modulepreload" crossorigin href="/assets/preload-helper-Czpn1I53.js">
+		<link rel="modulepreload" crossorigin href="/assets/bridge-pYYRXhvT.js">
+		<link rel="modulepreload" crossorigin href="/assets/telemetry-CChnpW2S.js">
+		<link rel="modulepreload" crossorigin href="/assets/instance-BumMMVCb.js">
+		<link rel="modulepreload" crossorigin href="/assets/shim-_NxWGuBp.js">
+		<link rel="modulepreload" crossorigin href="/assets/compiler-runtime-KOEWgTh7.js">
+		<link rel="modulepreload" crossorigin href="/assets/useStable-DQpxdKpu.js">
+		<link rel="modulepreload" crossorigin href="/assets/styles-BCl955za.js">
+		<link rel="modulepreload" crossorigin href="/assets/ui-store-CKzERmd5.js">
+		<link rel="modulepreload" crossorigin href="/assets/jsx-runtime-CFwixLRt.js">
+		<link rel="modulepreload" crossorigin href="/assets/retryer-BC5IleUj.js">
+		<link rel="modulepreload" crossorigin href="/assets/workspace-file-path-CbzLdk0v.js">
+		<link rel="modulepreload" crossorigin href="/assets/session-links-_h2Iyxl1.js">
+		<link rel="modulepreload" crossorigin href="/assets/api-client-B99qWkiC.js">
+		<link rel="modulepreload" crossorigin href="/assets/useHostConnection-BGHnQNM1.js">
+		<link rel="modulepreload" crossorigin href="/assets/useCloudCp-PTSeRWnz.js">
+		<link rel="modulepreload" crossorigin href="/assets/api-error-exception-CnIe8967.js">
+		<link rel="modulepreload" crossorigin href="/assets/file-formats-Bcn1_jHw.js">
+		<link rel="modulepreload" crossorigin href="/assets/useSessionWorkspaceFiles-D-64tbbk.js">
+		<link rel="modulepreload" crossorigin href="/assets/notification-preferences-store-C-H0GeAw.js">
+		<link rel="modulepreload" crossorigin href="/assets/dist-vasHn0vE.js">
+		<link rel="modulepreload" crossorigin href="/assets/label-flaTw43y.js">
+		<link rel="modulepreload" crossorigin href="/assets/useAgentReadinessQuery-DBcP9k5s.js">
+		<link rel="modulepreload" crossorigin href="/assets/render-frame-BlpiYq_Q.js">
+		<link rel="modulepreload" crossorigin href="/assets/useConversation-wnBeV6Bx.js">
+		<link rel="modulepreload" crossorigin href="/assets/useRouter-DLloDq2U.js">
+		<link rel="modulepreload" crossorigin href="/assets/useStore-DiHIqJgy.js">
+		<link rel="modulepreload" crossorigin href="/assets/ClientOnly-CNOi3J32.js">
+		<link rel="modulepreload" crossorigin href="/assets/not-found-DIgawKw1.js">
+		<link rel="modulepreload" crossorigin href="/assets/redirect-BWHIdfef.js">
+		<link rel="modulepreload" crossorigin href="/assets/useParams-DL2TGqIc.js">
+		<link rel="modulepreload" crossorigin href="/assets/useNavigate-CLb48l9i.js">
+		<link rel="modulepreload" crossorigin href="/assets/lazyRouteComponent-DU7l1hE3.js">
+		<link rel="modulepreload" crossorigin href="/assets/useRouterState-DlMxbXcg.js">
+		<link rel="modulepreload" crossorigin href="/assets/es2015-UtsxSL4V.js">
+		<link rel="modulepreload" crossorigin href="/assets/dialog-BwcOYlGR.js">
+		<link rel="modulepreload" crossorigin href="/assets/hover-card-DXskpjvW.js">
+		<link rel="modulepreload" crossorigin href="/assets/tabs-BSIuN-8X.js">
+		<link rel="modulepreload" crossorigin href="/assets/onboarding-ui-CHwfO8bx.js">
+		<link rel="modulepreload" crossorigin href="/assets/analytics-opt-out-store-62uq9TIX.js">
+		<link rel="modulepreload" crossorigin href="/assets/AOMascot-O6mAgrr-.js">
+		<link rel="modulepreload" crossorigin href="/assets/terminal-type-ahead-DjMDLWpz.js">
+		<link rel="modulepreload" crossorigin href="/assets/useShellTerminals-C-RrWy8z.js">
+		<link rel="modulepreload" crossorigin href="/assets/web-capabilities-CIHRqIZ2.js">
+		<link rel="modulepreload" crossorigin href="/assets/guided-tour-signals-pmeh4L3v.js">
+		<link rel="modulepreload" crossorigin href="/assets/InstallDependencyDialog-DrDJxai1.js">
+		<link rel="modulepreload" crossorigin href="/assets/tooltip-CAMmgYLu.js">
+		<link rel="modulepreload" crossorigin href="/assets/daemon-status-C7P13hbr.js">
+		<link rel="modulepreload" crossorigin href="/assets/_shell.new-C_EKFEXK.js">
+		<link rel="modulepreload" crossorigin href="/assets/useProviderConnections-Bs_YZeDP.js">
+		<link rel="modulepreload" crossorigin href="/assets/useCloudAgentAccounts-M66Pjn95.js">
+		<link rel="modulepreload" crossorigin href="/assets/cloud-session-create-COciXpPt.js">
+		<link rel="modulepreload" crossorigin href="/assets/performance-telemetry-DAdnlNrk.js">
+		<link rel="stylesheet" crossorigin href="/assets/styles-C0g0Woq0.css">
 	</head>
 	<body>
 		<div id="root"></div>

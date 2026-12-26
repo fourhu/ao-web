@@ -4,6 +4,7 @@ import type { GlobalSettingsSection } from "../stores/ui-store";
 const desktopSettings = new Set<GlobalSettingsSection>([
 	"teams", "billing", "coder", "remoteHosts", "mobile",
 	"browserProfiles", "computerUse", "updates", "help",
+	"storage", "connectors", "apiKeys", "secrets", "compute", "diagnostics",
 ]);
 
 export function isWebSettingsSectionVisible(section: GlobalSettingsSection): boolean {

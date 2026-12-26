@@ -1,6 +1,6 @@
 # OpenShell image (IMG-01)
 
-Linux **amd64** image: official AO v0.15.9 headless daemon (extracted from the GitHub `.deb`, no Electron), this repo’s ao-web (official renderer + Go BFF), Pi `@earendil-works/pi-coding-agent@1.8.0`, OpenCode CLI v2.4.5, `@azure-devops/mcp@2.11.1`, and the official `resources/tmux` helper.
+Linux **amd64** image: AO daemon built from the renderer pin in `official-renderer-v0159/UPSTREAM-COMMIT.txt`, this repo’s ao-web (official renderer + Go BFF), Pi `@earendil-works/pi-coding-agent@1.8.0`, OpenCode CLI v2.4.5, `@azure-devops/mcp@2.11.1`, and the official `resources/tmux` helper.
 
 Pinned URLs and checksums: `deploy/openshell/versions.lock`.
 Go image pin: `golang:1.26.11-bookworm` (see `GO-TOOLCHAIN.md`).
@@ -11,7 +11,7 @@ Go image pin: `golang:1.26.11-bookworm` (see `GO-TOOLCHAIN.md`).
 - A raw Azure DevOps PAT
 - Host `~/.pi` credentials or model keys
 
-AO v0.15.9 does **not** publish a linux/amd64 headless tarball (only `ao-host-linux-arm64.tar.gz`). The Dockerfile downloads the official `agent-orchestrator-linux-x64.deb` and copies `resources/daemon`, `acp-runtime`, and `tmux`. Redistribute under the **upstream Apache-2.0 LICENSE** in `deploy/openshell/licenses/AO-LICENSE`. The `.deb` `copyright` file is Electron MIT and is **not** a substitute.
+AO v0.15.9 does **not** publish a linux/amd64 headless tarball (only `ao-host-linux-arm64.tar.gz`). The Dockerfile downloads the official `agent-orchestrator-linux-x64.deb` for its bundled tmux. The daemon comes from the pinned Go source and the adapters from their npm locks. Redistribute under the **upstream Apache-2.0 LICENSE** in `deploy/openshell/licenses/AO-LICENSE`. The `.deb` `copyright` file is Electron MIT and is **not** a substitute.
 
 Image copies `deploy/openshell/licenses/` to `/usr/share/doc/ao-web/licenses`.
 

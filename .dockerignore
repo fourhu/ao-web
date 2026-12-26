@@ -1,3 +1,6 @@
+.cache
+.env
+.env.*
 .git
 .pi
 .codegraph

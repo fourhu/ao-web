@@ -1,0 +1,1 @@
+import{t as e}from"./jsx-runtime-CFwixLRt.js";import{t}from"./compiler-runtime-KOEWgTh7.js";import{S as n}from"./index-Bvet3VC6.js";var r=t(),i=e();function a(){let e=(0,r.c)(1),t;return e[0]===Symbol.for(`react.memo_cache_sentinel`)?(t=(0,i.jsx)(n,{}),e[0]=t):t=e[0],t}export{a as component};

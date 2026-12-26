@@ -1,12 +1,9 @@
 Source repository: https://github.com/OrchestratorInc/agent-orchestrator
-Pinned upstream commit: b9504148a7f87ec8e3f1ba7284870dfe63bfe406
-Upstream version: v0.15.9
-Migration mode: VITE_NO_ELECTRON=1 browser renderer staging
+Pinned upstream commit: 8b23dfa678f9b2d75a950aee1cc8bea90c1548ab
+Upstream version: 0.16.2 (main snapshot, distinct from the v0.16.2 tag)
+Migration mode: VITE_NO_ELECTRON=1 VITE_AO_WEB=1
 
-This directory is copied from the official AO v0.15.9 renderer. It is kept
-separate from frontend-official (the previously evaluated nightly renderer)
-so switching versions does not overwrite that source tree.
-
-The browser-only daemon status shim in frontend/src/renderer/lib/web-daemon-status.ts
-is an ao-web adaptation: Electron keeps the original preload path, while Web
-reads the same-origin BFF /healthz identity probe.
+The original directory name is retained for existing build scripts.
+Web adaptations include a same-origin API, real workspace data, local browser
+settings, a sandboxed render frame, and the Web agent and capability policies.
+scripts/run-synced.sh builds the paired daemon from this pin.

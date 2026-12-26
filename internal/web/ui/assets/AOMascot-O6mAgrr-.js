@@ -1,0 +1,1 @@
+import{t as e}from"./jsx-runtime-CFwixLRt.js";import{t}from"./compiler-runtime-KOEWgTh7.js";var n=t(),r=`/assets/ao-mascot-1ooBRfQv.svg`,i=e();function a(e){let t=(0,n.c)(2),{className:a}=e,o=`inline-block object-contain ${a}`,s;return t[0]===o?s=t[1]:(s=(0,i.jsx)(`img`,{className:o,src:r,alt:``,"aria-hidden":`true`,draggable:!1}),t[0]=o,t[1]=s),s}export{r as n,a as t};

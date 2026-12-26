@@ -1,3 +1,4 @@
+import { prDetailsStatus } from "../lib/pr-display";
 import { apiErrorException } from "../lib/api-error-exception";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { clientForSessionHost } from "../lib/host-clients";
@@ -16,9 +17,11 @@ export const prDetailsLoadQueryKey = (url: string, hostId?: string) => ["pr-deta
 export function usePRDetailsLoad(pr: SessionPRSummary | undefined, sessionId: string, hostId?: string, enabled = true) {
 	const queryClient = useQueryClient();
 	const web = import.meta.env.VITE_AO_WEB === "1";
+	const needsDetails = enabled && !usePreviewData && Boolean(pr?.url && prDetailsStatus(pr) === "pending");
+	const canLoad = needsDetails && webCapabilityEnabled("scm-network");
 	const query = useQuery({
 		queryKey: prDetailsLoadQueryKey(pr?.url ?? "", hostId),
-		enabled: enabled && !web && webCapabilityEnabled("scm-network") && !usePreviewData && Boolean(pr?.url) && !pr?.detailsObservedAt,
+		enabled: !web && canLoad,
 		// One read per PR: the observer keeps an open PR's details current after it.
 		staleTime: Infinity,
 		retry: false,
@@ -38,9 +41,10 @@ export function usePRDetailsLoad(pr: SessionPRSummary | undefined, sessionId: st
 		},
 	});
 	return {
-		failed: query.isError && !pr?.detailsObservedAt,
+		canLoad,
+		failed: query.isError && canLoad,
 		loading: query.isFetching,
-		load: async () => { if (webCapabilityEnabled("scm-network")) await query.refetch(); },
+		load: async () => { if (needsDetails && webCapabilityEnabled("scm-network")) await query.refetch(); },
 	};
 }
 

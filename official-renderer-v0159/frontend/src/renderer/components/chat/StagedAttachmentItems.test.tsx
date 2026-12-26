@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { rememberSentAttachments, resetSentAttachmentPreviewsForTest } from "../../lib/sent-attachment-previews";
-import { StagedAttachmentItems } from "./StagedAttachmentItems";
+import { rememberAttachmentName } from "../../lib/chat-attachment-names";
+import { AttachmentStrip, StagedAttachmentItems } from "./StagedAttachmentItems";
 import { attachmentURL } from "./messageAttachments";
 
 const API = "http://127.0.0.1:4000";
@@ -63,6 +64,31 @@ describe("StagedAttachmentItems with a just-sent local copy", () => {
 		expect(String(fetch.mock.calls[1]?.[0])).toBe(`${attachmentURL(API, "s1", NOTES)}?raw=true`);
 	});
 
+	it("reads nothing of a file that usually holds secrets until it is opened", async () => {
+		vi.stubGlobal("IntersectionObserver", class {
+			constructor(private readonly callback: IntersectionObserverCallback) {}
+			observe() {
+				this.callback([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+			}
+			disconnect() {}
+		});
+		const fetch = vi.fn(async () => new Response("KEY=made-up"));
+		vi.stubGlobal("fetch", fetch);
+		const names = [".env", ".env.local", ".env.old copy.html", "prod.env", "credentials.prod.json", "secrets.yaml", "credentials.pdf"];
+		const paths = names.map((name, index) => {
+			const path = `.ao/attachments/attachment-secret${index}.txt`;
+			rememberAttachmentName(path, name);
+			return path;
+		});
+
+		render(<StagedAttachmentItems paths={paths} sessionId="s1" apiBaseUrl={API} ariaLabel="Attachments" />);
+		for (const name of names) expect(screen.getByRole("button", { name })).toBeInTheDocument();
+		expect(fetch).not.toHaveBeenCalled();
+
+		fireEvent.click(screen.getByRole("button", { name: ".env" }));
+		expect(await within(screen.getByRole("dialog", { name: ".env" })).findByText("KEY=made-up")).toBeInTheDocument();
+	});
+
 	it("reads only the start of a large local copy for its text preview", async () => {
 		vi.stubGlobal("IntersectionObserver", class {
 			constructor(private readonly callback: IntersectionObserverCallback) {}
@@ -94,4 +120,149 @@ describe("StagedAttachmentItems with a just-sent local copy", () => {
 		await waitFor(() => expect(cancel).toHaveBeenCalled());
 		expect(pulls).toBeLessThan(8);
 	});
+});
+
+describe("AttachmentStrip", () => {
+	// The composer's row scrolls sideways; a file added past its end would land
+	// out of sight behind the fade.
+	it("glides to its end when a tile is added, and stays put otherwise", () => {
+		const tiles = (count: number) => Array.from({ length: count }, (_, index) => <span key={index}>tile {index}</span>);
+		const { rerender } = render(<AttachmentStrip itemCount={2} data-testid="strip">{tiles(2)}</AttachmentStrip>);
+		const strip = screen.getByTestId("strip");
+		Object.defineProperty(strip, "scrollWidth", { configurable: true, value: 900 });
+		expect(strip).toHaveClass("edge-fade", "edge-fade-x", "overflow-x-auto");
+		expect(strip.scrollLeft).toBe(0);
+
+		rerender(<AttachmentStrip itemCount={3} data-testid="strip">{tiles(3)}</AttachmentStrip>);
+		expect(strip.scrollLeft).toBe(900);
+
+		strip.scrollLeft = 120;
+		rerender(<AttachmentStrip itemCount={2} data-testid="strip">{tiles(2)}</AttachmentStrip>);
+		expect(strip.scrollLeft).toBe(120);
+	});
+});
+
+const VIEWER_BYTES = 4 * 1024 * 1024;
+
+function tileRead(init?: RequestInit): boolean {
+	return (init?.headers as Record<string, string> | undefined)?.Range === "bytes=0-2047";
+}
+
+describe("StagedAttachmentItems opening a text file", () => {
+	beforeEach(() => {
+		vi.stubGlobal("IntersectionObserver", class {
+			constructor(private readonly callback: IntersectionObserverCallback) {}
+			observe() {
+				this.callback([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+			}
+			disconnect() {}
+		});
+	});
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it("shows a sent text file's whole saved copy with Copy", async () => {
+		const whole = `first line\n${"middle\n".repeat(500)}last line`;
+		const fetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
+			new Response(tileRead(init) ? "first line" : whole, { status: 200 }));
+		vi.stubGlobal("fetch", fetch);
+		render(<StagedAttachmentItems paths={[NOTES]} sessionId="s1" apiBaseUrl={API} ariaLabel="Attachments" />);
+
+		fireEvent.click(await screen.findByRole("button", { name: "attachment-notes.txt" }));
+
+		const viewer = await screen.findByRole("dialog", { name: "attachment-notes.txt" });
+		expect(await within(viewer).findByText(/last line$/)).toBeInTheDocument();
+		expect(within(viewer).getByRole("button", { name: "Copy text" })).toBeInTheDocument();
+		expect(fetch).toHaveBeenLastCalledWith(`${attachmentURL(API, "s1", NOTES)}?raw=true`, expect.objectContaining({ headers: { Range: `bytes=0-${VIEWER_BYTES}` } }));
+	});
+
+	it("opens a text file whose thumbnail couldn't be read", async () => {
+		vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
+			tileRead(init) ? new Response("", { status: 502 }) : new Response("first line\nlast line", { status: 200 })));
+		render(<StagedAttachmentItems paths={[NOTES]} sessionId="s1" apiBaseUrl={API} ariaLabel="Attachments" />);
+
+		fireEvent.click(await screen.findByRole("button", { name: "attachment-notes.txt" }));
+
+		const viewer = await screen.findByRole("dialog", { name: "attachment-notes.txt" });
+		expect(await within(viewer).findByText(/last line$/)).toBeInTheDocument();
+		expect(within(viewer).getByRole("button", { name: "Copy text" })).toBeInTheDocument();
+	});
+
+	it("says when the whole file can't be read, and loads it on Retry", async () => {
+		let reachable = false;
+		vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+			if (tileRead(init)) return new Response("first line", { status: 200 });
+			return reachable ? new Response("first line\nlast line", { status: 200 }) : new Response("", { status: 502 });
+		}));
+		render(<StagedAttachmentItems paths={[NOTES]} sessionId="s1" apiBaseUrl={API} ariaLabel="Attachments" />);
+
+		fireEvent.click(await screen.findByRole("button", { name: "attachment-notes.txt" }));
+
+		const viewer = await screen.findByRole("dialog", { name: "attachment-notes.txt" });
+		expect(await within(viewer).findByRole("alert")).toHaveTextContent("Couldn't load the whole file");
+		expect(within(viewer).getByText("first line")).toBeInTheDocument();
+		expect(within(viewer).queryByRole("button", { name: "Copy text" })).not.toBeInTheDocument();
+
+		reachable = true;
+		fireEvent.click(within(viewer).getByRole("button", { name: "Retry" }));
+
+		expect(await within(viewer).findByText(/last line$/)).toBeInTheDocument();
+		expect(within(viewer).getByRole("button", { name: "Copy text" })).toBeInTheDocument();
+		expect(within(viewer).queryByRole("alert")).not.toBeInTheDocument();
+	});
+
+	it("reads at most 4 MB of a larger file, says so, and offers no Copy", async () => {
+		vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
+			new Response(tileRead(init) ? "first line" : "x".repeat(VIEWER_BYTES + 100), { status: 200 })));
+		render(<StagedAttachmentItems paths={[NOTES]} sessionId="s1" apiBaseUrl={API} ariaLabel="Attachments" />);
+
+		fireEvent.click(await screen.findByRole("button", { name: "attachment-notes.txt" }));
+
+		const viewer = await screen.findByRole("dialog", { name: "attachment-notes.txt" });
+		expect(await within(viewer).findByText("Showing the first 4.0 MB")).toBeInTheDocument();
+		expect(viewer.querySelector("pre")?.textContent).toHaveLength(VIEWER_BYTES);
+		expect(within(viewer).queryByRole("button", { name: "Copy text" })).not.toBeInTheDocument();
+	});
+
+	it("saves the whole file from a viewer that showed only its start", async () => {
+		const whole = "x".repeat(VIEWER_BYTES + 100);
+		const fetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => new Response(tileRead(init) ? "first line" : whole, { status: 200 }));
+		vi.stubGlobal("fetch", fetch);
+		const saved: Blob[] = [];
+		vi.stubGlobal("URL", Object.assign(Object.create(URL), { createObjectURL: (blob: Blob) => (saved.push(blob), "blob:whole"), revokeObjectURL: () => undefined }));
+		const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+		render(<StagedAttachmentItems paths={[NOTES]} sessionId="s1" apiBaseUrl={API} ariaLabel="Attachments" />);
+
+		fireEvent.click(await screen.findByRole("button", { name: "attachment-notes.txt" }));
+		const viewer = await screen.findByRole("dialog", { name: "attachment-notes.txt" });
+		fireEvent.click(await within(viewer).findByRole("button", { name: "Save the whole file" }));
+
+		await vi.waitFor(() => expect(click).toHaveBeenCalledOnce());
+		const link = click.mock.contexts[0] as HTMLAnchorElement;
+		expect(link.download).toBe("attachment-notes.txt");
+		expect(link.href).toBe("blob:whole");
+		expect(saved[0]?.size).toBe(whole.length);
+		expect(fetch).toHaveBeenLastCalledWith(`${attachmentURL(API, "s1", NOTES)}?raw=true`);
+		click.mockRestore();
+	});
+
+	it("opens a file by its original name when its staged copy lost the extension, and a Word file from its card", async () => {
+		const source = ".ao/attachments/attachment-a.bin";
+		const word = ".ao/attachments/attachment-b.docx";
+		rememberAttachmentName(source, "main.swift");
+		vi.stubGlobal("fetch", vi.fn(async () => new Response("let x = 1", { status: 200 })));
+		render(<StagedAttachmentItems paths={[source, word, ".ao/attachments/attachment-c.zip"]} sessionId="s1" apiBaseUrl={API} ariaLabel="Attachments" />);
+
+		fireEvent.click(await screen.findByRole("button", { name: "main.swift" }));
+		expect(await within(await screen.findByRole("dialog", { name: "main.swift" })).findByText("let x = 1")).toBeInTheDocument();
+		fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+		await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+		fireEvent.click(screen.getByRole("button", { name: "attachment-b.docx" }));
+		const viewer = await screen.findByRole("dialog", { name: "attachment-b.docx" });
+		expect(await within(viewer).findByRole("alert", {}, { timeout: 10_000 })).toHaveTextContent("damaged or password protected");
+		expect(screen.queryByRole("button", { name: "attachment-c.zip" })).not.toBeInTheDocument();
+	}, 20_000);
 });

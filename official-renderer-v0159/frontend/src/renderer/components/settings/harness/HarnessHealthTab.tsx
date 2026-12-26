@@ -22,11 +22,16 @@ export function HarnessHealthTab({ details, checking, authCheckFailed, updateErr
 	const { t } = useTranslation();
 	const { readinessAgent, advisory, isInstalled, renewsOnRun } = details;
 	const installation = readinessAgent?.installation;
-	const installState: { tone: HarnessTone; label: string } = installation?.state === "installed" ? { tone: "ok", label: t("settings.harness.installed") }
+	const installState: { tone: HarnessTone; label: string } = details.isBuiltIn ? { tone: "off", label: t("settings.harness.builtIn") }
+		: installation?.state === "installed" ? { tone: "ok", label: t("settings.harness.installed") }
 		: installation?.state === "not_installed" ? { tone: "off", label: t("settings.harness.notInstalled") }
 		: { tone: "off", label: t("settings.harness.installationUnknown") };
-	const { authTone } = details;
-	const authLabel = renewsOnRun ? t("settings.harness.health.authRenewsOnRun")
+	// The daemon could not finish the sign-in check in time, so any result kept below is from an earlier check.
+	const authentication = readinessAgent?.authentication;
+	const authTimedOut = authentication?.reasonCode === "auth_check_timeout";
+	const authTone = authTimedOut ? "off" : details.authTone;
+	const authLabel = authTimedOut ? t("settings.harness.health.authTimedOut")
+		: renewsOnRun ? t("settings.harness.health.authRenewsOnRun")
 		: details.authStatus === "configured" && !details.unverifiedProvider ? t("settings.harness.health.connectionNotChecked")
 		: details.authSummary;
 	// Only facts AO has observed: a row with nothing to report is left out rather than filled with a placeholder.
@@ -39,7 +44,7 @@ export function HarnessHealthTab({ details, checking, authCheckFailed, updateErr
 			<HarnessDetailRow label={t("settings.harness.installation")} description={installation?.state !== "installed" ? installation?.reason || undefined : undefined}>
 				<HarnessStateText tone={installState.tone}>{installState.label}</HarnessStateText>
 			</HarnessDetailRow>
-			{isInstalled ? <HarnessDetailRow label={t("settings.harness.health.authentication")}>
+			{isInstalled ? <HarnessDetailRow label={t("settings.harness.health.authentication")} description={authTimedOut ? t("settings.harness.health.authTimedOutHint") : undefined}>
 				<HarnessStateText tone={authTone}>{authLabel}</HarnessStateText>
 			</HarnessDetailRow> : null}
 			{executable ? <HarnessDetailRow label={t("settings.harness.health.executable")}>
@@ -48,13 +53,16 @@ export function HarnessHealthTab({ details, checking, authCheckFailed, updateErr
 			{isInstalled && credential ? <HarnessDetailRow label={t("settings.harness.health.detectedCredential")}>
 				<span className="min-w-0 break-all font-mono text-xs text-settings-label">{credential}</span>
 			</HarnessDetailRow> : null}
+			{authTimedOut && hasValidTimestamp(authentication?.attemptedAt) ? <HarnessDetailRow label={t("settings.harness.health.lastAttempted")}>
+				<span className="text-xs text-settings-label"><HarnessTimestamp value={authentication?.attemptedAt} /></span>
+			</HarnessDetailRow> : null}
 			{hasValidTimestamp(installation?.checkedAt) ? <HarnessDetailRow label={t("settings.harness.health.lastChecked")}>
 				<span className="text-xs text-settings-label"><HarnessTimestamp value={installation?.checkedAt} />{installation?.freshness === "stale" ? ` · ${t("settings.harness.health.stale")}` : ""}</span>
 			</HarnessDetailRow> : null}
 		</HarnessDetailGroup>
 		{hasDetails ? <HarnessDetailGroup title={t("settings.harness.health.details")}>
 			{/* One version row: the installed release with how it compares to the latest. */}
-			{isInstalled && details.currentVersion ? <HarnessDetailRow label={t(details.versionUnverified ? "settings.harness.lastObservedVersion" : "settings.harness.installedVersion")}>
+			{isInstalled && details.currentVersion ? <HarnessDetailRow label={t(details.isBuiltIn ? "settings.harness.orchestratorVersion" : details.versionUnverified ? "settings.harness.lastObservedVersion" : "settings.harness.installedVersion")}>
 				<MiddleTruncatedText className="whitespace-nowrap font-mono text-xs text-settings-label" text={details.versionText} />
 				{details.updateAvailable ? <MiddleTruncatedText className="whitespace-nowrap text-xs font-medium text-settings-accent" text={versionLabel(advisory!.latestVersion!)} format={(version) => t("settings.harness.versionAvailable", { version })} />
 					: advisory?.latestVersion && !details.updateUnknown ? <span className="text-xs text-settings-muted">{t(advisory.status === "ahead_of_latest" ? "settings.harness.aheadOfLatest" : "settings.harness.latest")}</span> : null}
@@ -76,7 +84,7 @@ export function HarnessHealthTab({ details, checking, authCheckFailed, updateErr
 				{copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}{t(copied ? "settings.harness.copied" : "settings.harness.copyDiagnostics")}
 			</Button>
 		</div>
-		{!checkEnabled ? <p className="text-xs text-settings-muted" role="status">Health probes are disabled in this Web deployment unless account management is enabled.</p> : null}
+		{!checkEnabled ? <p className="text-xs text-settings-muted" role="status">{t("web.healthDisabled")}</p> : null}
 		{authCheckFailed ? <p role="alert" className="text-xs text-error">{t("settings.harness.health.checkFailed")}</p> : null}
 	</div>;
 }

@@ -70,15 +70,24 @@ export function useCreateArtifactSession() {
 					return;
 				}
 				const harness = projectId ? (await projectWorkerAgent(queryClient, projectId)) || readyAgent : readyAgent;
-				const { data, error, response } = await apiClient.POST("/api/v1/sessions", {
-					body: {
-						kind: "worker",
-						requestedOutput: "artifact",
-						displayName: t("artifacts.newSessionName"),
-						...(projectId ? { projectId } : {}),
-						...(harness ? { harness: harness as Harness } : {}),
-					},
-				});
+				const piChat = import.meta.env.VITE_AO_WEB === "1" && harness === "pi" && settings?.defaultSessionMode === "chat";
+				const body: components["schemas"]["SpawnSessionRequest"] = {
+					kind: "worker",
+					requestedOutput: "artifact",
+					displayName: t("artifacts.newSessionName"),
+					...(projectId ? { projectId } : {}),
+					...(harness ? { harness: harness as Harness } : {}),
+					...(piChat ? { mode: "chat" } : {}),
+				};
+				let result = await apiClient.POST("/api/v1/sessions", { body });
+				const details = result.error?.details;
+				if (piChat && result.error?.code === "SESSION_MODE_UNSUPPORTED" &&
+					Array.isArray(details?.missingCapabilities) && details.missingCapabilities.includes("approvals") &&
+					Array.isArray(details.allowedApprovalModes) && details.allowedApprovalModes.includes("bypass-permissions")) {
+					if (!window.confirm(t("web.piChatWarning") + "\n\n" + t("newTask.startWithoutApprovals") + "?")) return;
+					result = await apiClient.POST("/api/v1/sessions", { body: { ...body, approvalMode: "bypass-permissions" } });
+				}
+				const { data, error, response } = result;
 				if (error) {
 					refusedStatus = response?.status;
 					throw apiErrorException(error, t("artifacts.createError"));

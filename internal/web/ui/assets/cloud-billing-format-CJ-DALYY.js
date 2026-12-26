@@ -1,0 +1,1 @@
+var e=new Set([`bif`,`clp`,`djf`,`gnf`,`jpy`,`kmf`,`krw`,`mga`,`pyg`,`rwf`,`vnd`,`vuv`,`xaf`,`xof`,`xpf`]);function t(t,n){let r=e.has(n.toLowerCase())?1:100,i=t/r;try{return new Intl.NumberFormat(void 0,{style:`currency`,currency:n.toUpperCase(),maximumFractionDigits:t%r===0?0:2}).format(i)}catch{return`${r===1?String(i):i.toFixed(2)} ${n.toUpperCase()}`}}export{t};

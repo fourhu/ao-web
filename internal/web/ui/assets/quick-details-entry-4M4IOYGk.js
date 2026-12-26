@@ -1,0 +1,1 @@
+var e=new Map;function t(t){e.set(t,Date.now())}function n(t){let n=e.get(t);return n===void 0?!1:Date.now()-n>1e4?(e.delete(t),!1):!0}function r(t){e.delete(t)}export{t as n,n as r,r as t};

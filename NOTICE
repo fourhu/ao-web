@@ -7,7 +7,7 @@ Apache License 2.0. That choice does not relicense upstream files.
 
 This product includes software from Agent Orchestrator
 https://github.com/OrchestratorInc/agent-orchestrator
-commit b9504148a7f87ec8e3f1ba7284870dfe63bfe406 (tag v0.15.9).
+commit 8b23dfa678f9b2d75a950aee1cc8bea90c1548ab (main snapshot).
 The LICENSE file at that commit is Apache License 2.0
 (blob 0963902dbd478bcf554d8d16ece3887338520535).
 

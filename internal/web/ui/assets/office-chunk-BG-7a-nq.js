@@ -1,0 +1,1 @@
+var e=class extends Error{code=`OFFICE_CHUNK_ERROR`;constructor(e){super(`Office viewer failed to load`,{cause:e})}};async function t(t){try{return await t()}catch(t){throw new e(t)}}export{t as n,e as t};

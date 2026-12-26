@@ -73,6 +73,7 @@ if tool == "ao":
     if os.environ.get("AO_TEST_AO_FAIL"):
         sys.exit(17)
     record = {"state": "ready", "pid": os.getpid(), "port": int(sys.argv[4]),
+              "noPassword": os.getenv("AO_WEB_NO_PASSWORD"),
               "hasWebToken": bool(os.getenv("AO_WEB_LOGIN_TOKEN")),
               "hasWebSecret": bool(os.getenv("AO_WEB_SESSION_SECRET")),
               "hasCloudKey": bool(os.getenv("AO_API_KEY")),
@@ -83,6 +84,8 @@ if tool == "ao":
 else:
     record = {"pid": os.getpid(), "listen": os.environ["AO_WEB_LISTEN"],
               "ao": os.environ["AO_WEB_AO_URL"],
+              "noPassword": os.getenv("AO_WEB_NO_PASSWORD"),
+              "hasWebToken": bool(os.getenv("AO_WEB_LOGIN_TOKEN")),
               "defaultAgent": os.getenv("AO_WEB_DEFAULT_AGENT"),
               "codexApprovalMode": os.getenv("AO_WEB_CODEX_APPROVAL_MODE"),
               "orchestratorAgent": os.getenv("AO_WEB_ORCHESTRATOR_AGENT"),
@@ -126,6 +129,8 @@ class ForegroundTest(unittest.TestCase):
             "PATH": str(self.state) + os.pathsep + os.environ["PATH"],
             "AO_TEST_STATE": str(self.state),
             "AO_WEB_LOGIN_TOKEN": "launcher-test",
+            "AO_WEB_NO_PASSWORD": "",
+            "AO_WEB_PUBLIC_URL": "",
             "AO_WEB_SESSION_SECRET": "local-web-test-secret",
             "AO_API_KEY": "unused-cloud-test-key",
             "AO_PORT": "3001",
@@ -253,6 +258,8 @@ class ForegroundTest(unittest.TestCase):
         self.assertEqual(ao["updates"], "off")
         self.assertEqual(ao["piApprove"], "0")
         self.assertFalse(self.trust_extension.exists())
+        self.assertTrue(web["hasWebToken"])
+        self.assertNotEqual(web["noPassword"], "1")
         self.assertEqual(web["listen"], "127.0.0.1:8090")
         self.assertEqual(web["ao"], "http://127.0.0.1:3002")
         self.assertEqual(ao["defaultAgent"], "pi")
@@ -261,6 +268,31 @@ class ForegroundTest(unittest.TestCase):
         self.assertEqual(process.wait(timeout=5), 143)
         self.assertTrue((self.state / "ao.stopped").exists())
         self.assertTrue((self.state / "ao-web.stopped").exists())
+
+    def test_no_password_only_applies_to_web(self):
+        self.launch("--foreground", "--no-password", "--web-port", "8090", AO_WEB_LOGIN_TOKEN=None)
+        web = self.wait_for_marker("ao-web.json")
+        self.assertEqual(web["listen"], "127.0.0.1:8090")
+        self.assertEqual(web["noPassword"], "1")
+        self.assertFalse(web["hasWebToken"])
+        self.assertIsNone(self.wait_for_marker("ao.json")["noPassword"])
+
+    def test_no_password_environment_when_reusing_daemon(self):
+        existing = self.existing_daemon()
+        self.launch("serve", "--foreground", "--reuse-existing", AO_PORT=None, AO_WEB_NO_PASSWORD="1")
+        web = self.wait_for_marker("ao-web.json")
+        self.assertEqual(web["noPassword"], "1")
+        self.assertFalse(web["hasWebToken"])
+        self.assertIsNone(existing.poll())
+
+    def test_no_password_rejects_public_listeners_before_starting_ao(self):
+        for env in ({"AO_WEB_LISTEN": "0.0.0.0:8080"}, {"AO_WEB_LISTEN": "[::]:8080"},
+                    {"AO_WEB_PUBLIC_URL": "https://example.com"}):
+            with self.subTest(env=env):
+                process = self.launch("--foreground", "--no-password", **env)
+                self.assertNotEqual(process.wait(timeout=5), 0)
+                self.assertFalse((self.state / "ao.json").exists())
+                self.assertFalse((self.state / "ao-web.json").exists())
 
     def test_foreground_agent_option_configures_daemon_and_web(self):
         self.launch("--foreground", "--agent", "codex", AO_WEB_DEFAULT_AGENT="opencode")

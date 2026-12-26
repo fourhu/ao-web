@@ -3,13 +3,14 @@ import {
 	AGENT_OPTIONS as ALL_AGENT_OPTIONS,
 	agentLabel,
 	hasAgentCapability,
+	otherOpenCode,
 } from "@aoagents/product-ui";
 import type { ApprovalMode } from "../types/conversation";
 
 const configuredWebAgents = new Set(
 	(import.meta.env.VITE_AO_WEB_VISIBLE_AGENTS ?? "pi,codex,opencode")
 		.split(",")
-		.map((agent) => agent.trim())
+		.map((agent: string) => agent.trim())
 		.filter(Boolean),
 );
 
@@ -44,7 +45,7 @@ export function isWebAgentVisible(agentId: string): boolean {
 }
 
 export const AGENT_OPTIONS = ALL_AGENT_OPTIONS.filter(isWebAgentVisible);
-export { AGENT_LABELS, agentLabel, hasAgentCapability };
+export { AGENT_LABELS, agentLabel, hasAgentCapability, otherOpenCode };
 export type {
 	AgentAvailability,
 	AgentCapability,

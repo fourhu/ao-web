@@ -3,8 +3,8 @@
 This repository's browser migration work uses the official AO renderer as the only direct renderer source:
 
 - Canonical upstream: `https://github.com/OrchestratorInc/agent-orchestrator`
-- Active renderer commit: `b9504148a7f87ec8e3f1ba7284870dfe63bfe406` (tag `v0.15.9`, matching the daemon baseline)
-- LICENSE at that commit: https://github.com/OrchestratorInc/agent-orchestrator/blob/b9504148a7f87ec8e3f1ba7284870dfe63bfe406/LICENSE (blob `0963902dbd478bcf554d8d16ece3887338520535`, Apache License 2.0 text)
+- Active renderer commit: `8b23dfa678f9b2d75a950aee1cc8bea90c1548ab` (main snapshot paired with scripts/run-synced.sh)
+- LICENSE at that commit: https://github.com/OrchestratorInc/agent-orchestrator/blob/8b23dfa678f9b2d75a950aee1cc8bea90c1548ab/LICENSE (blob `0963902dbd478bcf554d8d16ece3887338520535`, Apache License 2.0 text)
 - Historical URL `https://github.com/aoagents/agent-orchestrator` currently redirects elsewhere and is not the license source
 - Previously evaluated nightly renderer: `960f87cc712d486d14aa0affb74491dacfd4b661`, preserved for comparison only
 - Historical browser-server reference only: local Polymath mirror `polymath-ventures/agent-orchestrator-fscked`
@@ -13,9 +13,9 @@ Original ao-web code is Apache-2.0. Redistributed upstream source keeps its own 
 
 ## What is reused in this phase
 
-- The active AO v0.15.9 renderer browser build is staged under `official-renderer-v0159/` and is synchronized into embedded `internal/web/ui` by `scripts/build-official-frontend.sh`.
+- The active AO main snapshot renderer browser build is staged under `official-renderer-v0159/` and is synchronized into embedded `internal/web/ui` by `scripts/build-official-frontend.sh`.
 - The previous nightly staging remains under `frontend-official/` and is not used by the active build script.
-- The stable staging includes its matching renderer source, `packages/product-ui`, and `packages/shared`; it does not import the nightly artifact helper or Polymath code.
+- The staging tree includes the matching packages, artifact search helper and test fixtures.
 - Browser-only fallback behavior from the official renderer is retained; Electron main/preload execution is not moved into the Go BFF.
 - Session/chat UI interaction patterns and route/API surface alignment.
 - Browser fallback bridge approach (desktop native APIs safely downgraded in web mode).
@@ -91,7 +91,7 @@ Original ao-web code is Apache-2.0. Redistributed upstream source keeps its own 
 
 The Polymath `ops/ao-web-server.mjs` implementation remains an architectural reference for the `/mux` and browser trust boundary. The canonical Go BFF implements its own smaller equivalent in `internal/web/server.go` and does not copy the Node server or its release/service-management system.
 
-The official v0.15.9 renderer is now integrated through a reproducible browser build matching the local daemon. Its official CSP meta policy is used for the served renderer index, including the required WebAssembly directive. Stable Web adaptations are explicitly marked in the staging tree: real-data mode via `VITE_AO_WEB=1` and same-origin `/healthz` probing. The BFF still uses explicit route allowlists: confirmed daemon-supported session/project/agent read routes are enabled, while unsupported `computer-use` and `approvals` routes remain rejected; no wildcard API forwarding was introduced.
+The official main snapshot renderer is now integrated through a reproducible browser build matching the local daemon. Its official CSP meta policy is used for the served renderer index, including the required WebAssembly directive. Stable Web adaptations are explicitly marked in the staging tree: real-data mode via `VITE_AO_WEB=1` and same-origin `/healthz` probing. The BFF still uses explicit route allowlists: confirmed daemon-supported session/project/agent read routes are enabled, while unsupported `computer-use` and `approvals` routes remain rejected; no wildcard API forwarding was introduced.
 
 ## Local-only status
 
